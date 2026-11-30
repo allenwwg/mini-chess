@@ -211,10 +211,12 @@ switch to `False` to restore old behavior): `fix_nmp_min_window`,
 `use_root_best_ordering`, `progressive_aspiration`, `unify_mate_ply`,
 `clear_tt_on_new_game`. Regression: `python test_search_enhance.py` (7 tests).
 
-Isolated A/B (`tools/ab_search_enhance.py`, 40 games, 200ms/move, randomized
-openings, same code with only the switches toggled): **NEW 15W / 12D / 13OLD**,
-score 52.5% (Wilson 95% CI [37.5, 67.1]) — the CI crosses 50%: the fixes are
-correct but **not statistically proven to gain strength** at this sample size.
+Isolated A/B (`tools/ab_search_enhance.py`, 200 games, 200ms/move, randomized
+openings, same code with only the switches toggled, each step resets caches like
+real UCI): **NEW 63W / 84D / 53OLD**, score 52.5% (Wilson 95% CI [45.6, 59.3],
+one-sided p≈0.24) — the CI crosses 50%: the fixes are correct but **not
+statistically proven to gain strength**. A 40-game pilot gave the same 52.5%,
+so the estimate is stable; any true gain is within ±7pp (marginal).
 
 ---
 

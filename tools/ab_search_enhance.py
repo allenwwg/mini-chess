@@ -105,18 +105,20 @@ def play_one(engines, movetime_ms, max_plies, seed=0, opening_plies=0):
         if not legal:
             return ('black' if side == 'red' else 'red'), 'no_moves', moves
         # 把裁判局面同步到该侧引擎（保留引擎自己的开关）。
-        # 真实 UCI 每步 position 都 reset_engine()，故此处同步局面后清历史/缓存，
-        # 模拟"新搜索"而非让 position_history 跨步累积导致重复和棋误判。
+        # 真实 UCI 每步 position 都 reset_engine() 新建实例 ⇒ TT/killer/history
+        # 每步都是空的。此处无条件清空两侧这些缓存，保证：(a) 贴近真实 UCI 行为；
+        # (b) NEW/OLD 公平（不能让 OLD 独占跨步 TT/killer 优势）。
+        # 注：#4 clear_tt_on_new_game 在 UCI 路径下本就无差异（实例新建即空），
+        # 其效果由 test_search_enhance.py 的 test_02 单独验证。
         eng.board = [row[:] for row in arb.board]
         eng.current_player = side
         eng.move_history = []
         eng.position_history = []
         eng.check_history = []
         eng.stop_requested = False
-        if getattr(eng, 'clear_tt_on_new_game', False):
-            eng.transposition_table.clear()
-            eng.killer_moves = [[None, None] for _ in range(eng.max_ply)]
-            eng.history_table = {}
+        eng.transposition_table.clear()
+        eng.killer_moves = [[None, None] for _ in range(eng.max_ply)]
+        eng.history_table = {}
         mv = eng.iterative_deepening_search()
         if mv is None or mv not in legal:
             return ('black' if side == 'red' else 'red'), f'illegal({mv})', moves
