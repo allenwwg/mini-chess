@@ -130,13 +130,15 @@ class UciEngine:
     def setoption(self, name, value):
         self.send(f'setoption name {name} value {value}')
 
-    def think(self, moves, movetime_ms=None, wtime_ms=None, btime_ms=None):
+    def think(self, moves, movetime_ms=None, wtime_ms=None, btime_ms=None, depth=None):
         """发送局面并取 bestmove（ICCS 字符串）。"""
         pos = 'position startpos'
         if moves:
             pos += ' moves ' + ' '.join(moves)
         self.send(pos)
-        if movetime_ms:
+        if depth:
+            self.send(f'go depth {int(depth)}')
+        elif movetime_ms:
             self.send(f'go movetime {int(movetime_ms)}')
         else:
             self.send(f'go wtime {int(wtime_ms)} btime {int(btime_ms)}')
@@ -185,7 +187,7 @@ def adjudicate_ply_limit(g):
     return 'draw'
 
 
-def play_game(engines, movetime_ms, max_plies):
+def play_game(engines, movetime_ms, max_plies, depth=None):
     """一局棋。engines = {'red': UciEngine, 'black': UciEngine}。
     返回 (winner, reason, moves)。"""
     g = make_arbiter()
@@ -203,7 +205,7 @@ def play_game(engines, movetime_ms, max_plies):
         side = g.current_player
         eng = engines[side]
         try:
-            mv = eng.think(moves, movetime_ms=movetime_ms)
+            mv = eng.think(moves, movetime_ms=movetime_ms, depth=depth)
         except TimeoutError:
             return ('black' if side == 'red' else 'red'), 'timeout', moves
         except OSError as exc:
@@ -234,6 +236,9 @@ def main():
     ap.add_argument('--max-plies', type=int, default=300, help='单局最大半回合数')
     ap.add_argument('--max-retries', type=int, default=3,
                     help='异常局（timeout/崩溃/非法着法）最多重赛次数，超过则作废不计分')
+    ap.add_argument('--depth', type=int, default=None,
+                    help='固定搜索深度（等深度对照用；指定后忽略 --movetime）')
+    ap.add_argument('--nobook', action='store_true', help='关闭双方开局库/残局库')
     ap.add_argument('--out', default=None, help='结果 JSON 输出路径')
     args = ap.parse_args()
 
@@ -253,8 +258,10 @@ def main():
     print(f'{args.games} 局 | 每步 {args.movetime}ms | 上限 {args.max_plies} 半回合\n')
 
     err_dir = os.path.join(ROOT, 'data')
-    e1_opts = []
+    e1_opts = [('UseBook', 'false')] if args.nobook else []
     e2_opts = [] if args.self_play else [('Threads', args.threads), ('Hash', args.hash)]
+    if args.nobook:
+        e2_opts.append(('UseBook', 'false'))
     e1 = UciEngine('mini_chess', e1_cmd, cwd=ROOT,
                    err_path=os.path.join(err_dir, 'mini_chess_stderr.log'),
                    options=e1_opts)
@@ -284,7 +291,8 @@ def main():
                 e1.new_game()
                 e2.new_game()
                 t0 = time.time()
-                winner, reason, moves = play_game(engines, args.movetime, args.max_plies)
+                winner, reason, moves = play_game(engines, args.movetime, args.max_plies,
+                                                  depth=args.depth)
                 dt = time.time() - t0
                 if not is_abnormal(reason):
                     break

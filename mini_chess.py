@@ -516,91 +516,88 @@ class ChineseChess:
         return moves
 
     def get_king_moves(self, row, col):
-        """将/帅的走法"""
+        """将/帅的走法（内联 is_valid_move）"""
         moves = []
-        directions = [(0, 1), (1, 0), (0, -1), (-1, 0)]
-        piece = self.board[row][col]
-
-        for dr, dc in directions:
-            new_row, new_col = row + dr, col + dc
-            if self.is_valid_move(row, col, new_row, new_col):
-                # 检查将帅照面
-                if not self.kings_face_each_other_after_move(row, col, new_row, new_col):
-                    # 检查是否在九宫格内
-                    if piece.isupper():  # 红方帅
-                        if 0 <= new_row <= 2 and 3 <= new_col <= 5:
-                            moves.append((row, col, new_row, new_col))
-                    else:  # 黑方将
-                        if 7 <= new_row <= 9 and 3 <= new_col <= 5:
-                            moves.append((row, col, new_row, new_col))
-
+        board = self.board
+        up = board[row][col].isupper()
+        for dr, dc in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            nr, nc = row + dr, col + dc
+            if not (0 <= nr < 10 and 0 <= nc < 9):
+                continue
+            target = board[nr][nc]
+            if target != '.' and up == target.isupper():
+                continue
+            if self.kings_face_each_other_after_move(row, col, nr, nc):
+                continue
+            if up:
+                if 0 <= nr <= 2 and 3 <= nc <= 5:
+                    moves.append((row, col, nr, nc))
+            else:
+                if 7 <= nr <= 9 and 3 <= nc <= 5:
+                    moves.append((row, col, nr, nc))
         return moves
 
     def get_advisor_moves(self, row, col):
-        """仕/士的走法"""
+        """仕/士的走法（内联 is_valid_move）"""
         moves = []
-        directions = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
-        piece = self.board[row][col]
-
-        for dr, dc in directions:
-            new_row, new_col = row + dr, col + dc
-            if self.is_valid_move(row, col, new_row, new_col):
-                # 检查是否在九宫格内
-                if piece.isupper():  # 红方仕
-                    if 0 <= new_row <= 2 and 3 <= new_col <= 5:
-                        moves.append((row, col, new_row, new_col))
-                else:  # 黑方士
-                    if 7 <= new_row <= 9 and 3 <= new_col <= 5:
-                        moves.append((row, col, new_row, new_col))
-
+        board = self.board
+        up = board[row][col].isupper()
+        for dr, dc in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+            nr, nc = row + dr, col + dc
+            if not (0 <= nr < 10 and 0 <= nc < 9):
+                continue
+            target = board[nr][nc]
+            if target != '.' and up == target.isupper():
+                continue
+            if up:
+                if 0 <= nr <= 2 and 3 <= nc <= 5:
+                    moves.append((row, col, nr, nc))
+            else:
+                if 7 <= nr <= 9 and 3 <= nc <= 5:
+                    moves.append((row, col, nr, nc))
         return moves
 
     def get_bishop_moves(self, row, col):
-        """相/象的走法"""
+        """相/象的走法（内联 is_valid_move）"""
         moves = []
-        directions = [(-2, -2), (-2, 2), (2, -2), (2, 2)]
-        piece = self.board[row][col]
-
-        for dr, dc in directions:
-            new_row, new_col = row + dr, col + dc
-            if self.is_valid_move(row, col, new_row, new_col):
-                # 检查象眼是否被塞
-                eye_row, eye_col = row + dr // 2, col + dc // 2
-                if self.board[eye_row][eye_col] != '.':
+        board = self.board
+        up = board[row][col].isupper()
+        for dr, dc in ((-2, -2), (-2, 2), (2, -2), (2, 2)):
+            nr, nc = row + dr, col + dc
+            if not (0 <= nr < 10 and 0 <= nc < 9):
+                continue
+            target = board[nr][nc]
+            if target != '.' and up == target.isupper():
+                continue
+            eye_row, eye_col = row + dr // 2, col + dc // 2
+            if board[eye_row][eye_col] != '.':
+                continue
+            if up:
+                if nr >= 5:  # 红相不能过河
                     continue
-
-                # 检查是否过河
-                if piece.isupper():  # 红方相
-                    if new_row >= 5:  # 不能过河
-                        continue
-                else:  # 黑方象
-                    if new_row <= 4:  # 不能过河
-                        continue
-
-                moves.append((row, col, new_row, new_col))
-
+            else:
+                if nr <= 4:  # 黑象不能过河
+                    continue
+            moves.append((row, col, nr, nc))
         return moves
 
     def get_rook_moves(self, row, col):
-        """车的走法"""
+        """车的走法（内联 is_valid_move：省每步函数调用与重复边界检查）"""
         moves = []
-        directions = [(0, 1), (1, 0), (0, -1), (-1, 0)]
-
-        for dr, dc in directions:
-            for step in range(1, 10):
-                new_row, new_col = row + dr * step, col + dc * step
-                if not (0 <= new_row < 10 and 0 <= new_col < 9):
+        board = self.board
+        up = board[row][col].isupper()
+        for dr, dc in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            nr, nc = row + dr, col + dc
+            while 0 <= nr < 10 and 0 <= nc < 9:
+                target = board[nr][nc]
+                if target != '.' and ((up and target.isupper()) or
+                                      ((not up) and target.islower())):
                     break
-
-                if not self.is_valid_move(row, col, new_row, new_col):
+                moves.append((row, col, nr, nc))
+                if target != '.':
                     break
-
-                moves.append((row, col, new_row, new_col))
-
-                # 如果遇到棋子，停止这个方向
-                if self.board[new_row][new_col] != '.':
-                    break
-
+                nr += dr
+                nc += dc
         return moves
 
     def get_knight_moves(self, row, col):
@@ -622,6 +619,8 @@ class ChineseChess:
             (2, -1): (1, 0), (2, 1): (1, 0)  # 向下走的马腿在正下方
         }
 
+        board = self.board
+        up = board[row][col].isupper()
         for dr, dc in knight_moves:
             new_row, new_col = row + dr, col + dc
             if not (0 <= new_row < 10 and 0 <= new_col < 9):
@@ -636,66 +635,67 @@ class ChineseChess:
                 continue
 
             # 马腿位置有棋子则不能走
-            if self.board[leg_row][leg_col] != '.':
+            if board[leg_row][leg_col] != '.':
                 continue
 
-            if self.is_valid_move(row, col, new_row, new_col):
-                moves.append((row, col, new_row, new_col))
+            # 内联 is_valid_move：不能吃己方棋子
+            target = board[new_row][new_col]
+            if target != '.' and up == target.isupper():
+                continue
+            moves.append((row, col, new_row, new_col))
 
         return moves
 
 
     def get_cannon_moves(self, row, col):
-        """炮的走法"""
+        """炮的走法（内联 is_valid_move：省每步函数调用与重复边界检查）"""
         moves = []
-        directions = [(0, 1), (1, 0), (0, -1), (-1, 0)]
-
-        for dr, dc in directions:
+        board = self.board
+        up = board[row][col].isupper()
+        for dr, dc in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            nr, nc = row + dr, col + dc
             has_piece = False
-            for step in range(1, 10):
-                new_row, new_col = row + dr * step, col + dc * step
-                if not (0 <= new_row < 10 and 0 <= new_col < 9):
-                    break
-
+            while 0 <= nr < 10 and 0 <= nc < 9:
+                target = board[nr][nc]
                 if not has_piece:
-                    # 炮移动时，路径上不能有棋子
-                    if self.board[new_row][new_col] != '.':
-                        has_piece = True
-                        continue  # 跳过这个棋子，继续向后看
+                    if target != '.':
+                        has_piece = True  # 炮架，跳过
                     else:
-                        if self.is_valid_move(row, col, new_row, new_col):
-                            moves.append((row, col, new_row, new_col))
+                        moves.append((row, col, nr, nc))
                 else:
-                    # 炮吃子时，必须跳过一个棋子
-                    if self.board[new_row][new_col] != '.':
-                        if self.is_valid_move(row, col, new_row, new_col):
-                            moves.append((row, col, new_row, new_col))
-                        break  # 吃子后停止
-
+                    if target != '.':
+                        if not ((up and target.isupper()) or
+                                ((not up) and target.islower())):
+                            moves.append((row, col, nr, nc))
+                        break  # 炮架后遇子即停
+                nr += dr
+                nc += dc
         return moves
 
     def get_pawn_moves(self, row, col):
-        """兵/卒的走法"""
+        """兵/卒的走法（内联 is_valid_move）"""
         moves = []
-        piece = self.board[row][col]
+        board = self.board
+        piece = board[row][col]
 
         if piece.isupper():  # 红方兵
-            # 红兵向前走 (向下)
             directions = [(1, 0)]
-            # 过河后可以左右走
             if row >= 5:
                 directions.extend([(0, 1), (0, -1)])
         else:  # 黑方卒
-            # 黑卒向前走 (向上)
             directions = [(-1, 0)]
-            # 过河后可以左右走
             if row <= 4:
                 directions.extend([(0, 1), (0, -1)])
 
+        up = piece.isupper()
         for dr, dc in directions:
             new_row, new_col = row + dr, col + dc
-            if self.is_valid_move(row, col, new_row, new_col):
-                moves.append((row, col, new_row, new_col))
+            if not (0 <= new_row < 10 and 0 <= new_col < 9):
+                continue
+            target = board[new_row][new_col]
+            if target != '.' and up == target.isupper():
+                continue
+            moves.append((row, col, new_row, new_col))
 
         return moves
 

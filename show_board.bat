@@ -1,3 +1,3 @@
 @echo off
 cd /d "%~dp0"
-"e:\works\stocker\.venv\Scripts\python.exe" mini_chess.py
+"C:\tools\pypy\pypy3.11-v8.0.1-win64\pypy.exe" mini_chess.py
