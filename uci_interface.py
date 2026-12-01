@@ -121,6 +121,7 @@ class UCIInterface:
         self.engine.board = board
         if len(parts) > 1:
             self.engine.current_player = 'red' if parts[1] in ('w', 'r') else 'black'
+        self.engine.recalc_zobrist()
         return True
 
     # ---------- 命令处理 ----------

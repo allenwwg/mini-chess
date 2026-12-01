@@ -213,18 +213,24 @@ class ChineseChess:
             table[piece] = [[random.getrandbits(64) for _ in range(9)] for _ in range(10)]
         return table
 
-    def get_zobrist_key(self):
-        """计算当前棋盘的Zobrist哈希值（包含轮到谁走）"""
+    ZOBRIST_SIDE = 0x9E3779B97F4A7C15
+
+    def recalc_zobrist(self):
+        """全盘重算 Zobrist（只在 init_board / load_game / FEN 加载后调用）。"""
         key = 0
+        zt = self.zobrist_table
         for i in range(10):
             for j in range(9):
-                piece = self.board[i][j]
-                key ^= self.zobrist_table[piece][i][j]
-        # 同一棋盘、不同走棋方是不同局面：不区分会导致 TT 键碰撞、
-        # 重复局面误判。修复前 4/8 局面出现 TT 开/关结果不一致。
+                key ^= zt[self.board[i][j]][i][j]
+        # 同一棋盘、不同走棋方是不同局面：不区分会导致 TT 键碰撞。
         if self.current_player == 'black':
-            key ^= 0x9E3779B97F4A7C15
+            key ^= self.ZOBRIST_SIDE
+        self._zobrist_key = key
         return key
+
+    def get_zobrist_key(self):
+        """当前 Zobrist 哈希（O(1)，由 make_move/undo_move 增量维护）。"""
+        return self._zobrist_key
 
     def store_tt_entry(self, key, depth, value, best_move, flag='EXACT'):
         """
@@ -304,6 +310,7 @@ class ChineseChess:
         self.board[7] = ['.', 'c', '.', '.', '.', '.', '.', 'c', '.']
         self.board[8] = ['.', '.', '.', '.', '.', '.', '.', '.', '.']
         self.board[9] = ['r', 'h', 'b', 'a', 'k', 'a', 'b', 'h', 'r']
+        self.recalc_zobrist()
 
     def display_board(self):
         """显示棋盘：中英文棋子均按固定列宽对齐，高亮用反显不改变宽度"""
@@ -788,6 +795,7 @@ class ChineseChess:
         if allow_null_move and depth >= 3 and not self.is_in_check(self.current_player):
             # 执行null move（切换玩家但不移动棋子）
             self.current_player = 'black' if self.current_player == 'red' else 'red'
+            self._zobrist_key ^= self.ZOBRIST_SIDE  # 走子方是 Zobrist 的一部分
 
             # 使用减少的深度搜索（R=2）
             # 注意：本引擎用绝对分数（红正黑负），不能用 negamax 的 -score/-beta。
@@ -812,6 +820,7 @@ class ChineseChess:
 
             # 撤销null move
             self.current_player = 'black' if self.current_player == 'red' else 'red'
+            self._zobrist_key ^= self.ZOBRIST_SIDE
 
             # 绝对分数下，极大方用 >=beta，极小方用 <=alpha 对称处理
             if maximizing_player and null_score >= beta:
@@ -2020,6 +2029,16 @@ class ChineseChess:
         mover = self.current_player  # 走子方（切换前）
         moving_piece = self.board[start_row][start_col]
         captured_piece = self.board[end_row][end_col]
+        # Zobrist 增量：起点移除 moving_piece、终点移除 captured_piece、
+        # 终点放入 moving_piece、切换走子方。空格表项会自动抵消。
+        zt = self.zobrist_table
+        key = zobrist_key
+        key ^= zt[moving_piece][start_row][start_col]
+        key ^= zt['.'][start_row][start_col]  # 起点变空格
+        key ^= zt[captured_piece][end_row][end_col]
+        key ^= zt[moving_piece][end_row][end_col]
+        key ^= self.ZOBRIST_SIDE
+        self._zobrist_key = key
         self.board[end_row][end_col] = self.board[start_row][start_col]
         self.board[start_row][start_col] = '.'
 
@@ -2051,9 +2070,9 @@ class ChineseChess:
         if self.halfmove_history:
             self.halfmove_clock = self.halfmove_history.pop()
 
-        # 移除位置历史
+        # 移除位置历史，同时恢复走子前的 Zobrist（position_history 存的就是走子前 key）
         if self.position_history:
-            self.position_history.pop()
+            self._zobrist_key = self.position_history.pop()
         # 回退长将检测历史
         if self.check_history:
             self.check_history.pop()
@@ -2319,6 +2338,7 @@ class ChineseChess:
                 self.thinking_time = game_data.get('thinking_time', 5.0)
                 self.use_cache = game_data.get('use_cache', True)
                 self.display_mode = game_data.get('display_mode', 'chinese')
+                self.recalc_zobrist()
             print(f"游戏已从 {filename} 加载")
         except Exception as e:
             print(f"加载失败: {e}")
