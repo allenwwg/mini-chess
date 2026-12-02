@@ -1,9 +1,11 @@
-"""Runtime engine pool for the HTML UI: PY truth source / CY production / M2bc fast.
+"""Runtime engine pool for the HTML UI.
 
-The existing engine_selector.py picks ONE engine at process start via CHESS_ENGINE.
-This module instead loads all three ChineseChess classes on demand and migrates the
-live game state between them, so the UI can switch engines mid-game without losing
-the board. Only UI-facing files use this module; production entrypoints are untouched.
+Engines (slow -> fast): Python reference / Cython production / S2 merged /
+S2 bitmask-attack (default). The existing engine_selector.py picks ONE engine at
+process start via CHESS_ENGINE; this module loads all ChineseChess classes on
+demand and migrates the live game state between them, so the UI can switch
+engines mid-game without losing the board. Only UI-facing files use this module;
+production UCI entrypoints are untouched.
 """
 import copy
 import importlib
@@ -13,22 +15,27 @@ import sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 S2_DIR = os.path.join(ROOT, 'exp_bb', 's2')
 
-ENGINE_IDS = ('py', 'cy', 'm2bc')
+ENGINE_IDS = ('py', 'cy', 'm2bc', 'bmatk')
 ENGINE_META = {
     'py': {
-        'label': 'PY / mini_chess.py',
+        'label': 'Python 参考版',
         'module': 'mini_chess',
-        'note': 'CPython 真源（最慢，语义参考）',
+        'note': '语义真源，最慢，用于对照与迁移校验',
     },
     'cy': {
-        'label': 'CY / mini_chess_cy.pyd',
+        'label': 'Cython 生产版',
         'module': 'mini_chess_cy',
-        'note': '生产 Cython 版（部署基线）',
+        'note': '部署基线，中局 50–67k nps',
     },
     'm2bc': {
-        'label': 'M2bc / mini_chess_cy_s2_m2bc.pyd',
+        'label': 'S2 合并加速版',
         'module': 'mini_chess_cy_s2_m2bc',
-        'note': 'S2 加速版（A3+D10+A4+M2c，约 1.78x vs CY）',
+        'note': 'M1+M2b+M2c，约 1.78x CY（中局 77–126k nps）',
+    },
+    'bmatk': {
+        'label': '位掩码攻击图版（最快）',
+        'module': 'mini_chess_cy_s2_bmatk',
+        'note': 'S2 之上重建位掩码攻击图，约 2x m2bc / 3.5x CY',
     },
 }
 
@@ -42,7 +49,7 @@ def _load_class(engine_id):
         raise ValueError('unknown engine_id: %r' % (engine_id,))
     meta = ENGINE_META[engine_id]
     name = meta['module']
-    if engine_id == 'm2bc':
+    if engine_id in ('m2bc', 'bmatk'):
         # pyd lives in exp_bb/s2; its PyInit name must match the file stem.
         if S2_DIR not in sys.path:
             sys.path.insert(0, S2_DIR)

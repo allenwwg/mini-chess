@@ -615,9 +615,10 @@
                 <div class="setting-item">
                     <label>引擎 (Engine):</label>
                     <select id="engine-select" onchange="switchEngine()">
-                        <option value="cy">CY 生产版 (baseline)</option>
-                        <option value="py">PY 真源 (slow)</option>
-                        <option value="m2bc">M2bc 加速版 (~1.78x)</option>
+                        <option value="py">Python 参考版（最慢，语义对照）</option>
+                        <option value="cy">Cython 生产版（部署基线）</option>
+                        <option value="m2bc">S2 合并加速版（约 1.8x CY）</option>
+                        <option value="bmatk" selected>位掩码攻击图版（最快，约 3.5x CY）</option>
                     </select>
                     <div style="font-size:11px;color:#868e96;margin-top:4px;" id="engine-note">切换时保留当前局面</div>
                 </div>

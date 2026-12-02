@@ -18,7 +18,7 @@ CORS(app)  # Enable CORS for all routes
 
 # Global game instance + current engine id (switchable from the UI)
 game = None
-current_engine = 'cy'
+current_engine = 'bmatk'
 # search_depth is only an upper bound; the real stop condition should be the
 # thinking-time budget. Old UI default depth=3 made a 2s budget finish in 0.6s.
 DEFAULT_SEARCH_DEPTH = 12
@@ -39,10 +39,10 @@ def engine_label():
     return meta['label']
 
 
-# Initialize game on startup (CHESS_ENGINE influenced default: cy for production)
+# Initialize game on startup (CHESS_ENGINE selects one of engine_pool.ENGINE_IDS)
 _start_engine = os.environ.get('CHESS_ENGINE', '').strip().lower()
 if _start_engine not in engine_pool.ENGINE_IDS:
-    _start_engine = 'cy'
+    _start_engine = 'bmatk'
 init_game(_start_engine)
 
 def board_to_json():
