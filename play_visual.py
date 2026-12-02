@@ -15,7 +15,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mini_chess import ChineseChess, pad_cell
+from engine_selector import ChineseChess, pad_cell
 
 
 def display_board_visual(game, last_move_info=None, captured_pieces=None, move_number=1):

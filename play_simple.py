@@ -8,7 +8,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mini_chess import ChineseChess
+from engine_selector import ChineseChess
 
 
 def display_board_simple(game):

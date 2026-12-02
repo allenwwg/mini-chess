@@ -27,6 +27,19 @@ Server running at http://localhost:5000
  * Running on http://127.0.0.1:5000
 ```
 
+### Production engine modes
+
+Three engine variants are kept and selected by `CHESS_ENGINE`:
+
+| `CHESS_ENGINE` | Runtime | Engine module | Launcher |
+|---|---|---|---|
+| `cpython` | CPython 3.12 | `mini_chess.py` | `start_server_cpython.bat` / `start_uci_cpython.bat` |
+| `cython` | CPython 3.12 | `mini_chess_cy.pyd` | `start_server_cython.bat` / `start_uci_cython.bat` |
+| `pypy` | PyPy 3.11 | `mini_chess.py` | `start_uci_pypy.bat` / `show_board.bat` |
+
+`start_server.bat` uses CPython Flask and defaults to `CHESS_ENGINE=cython`.
+The UCI `id name` and `/api/board` response include the active engine label.
+
 ### Step 4: Open the Game
 Open `index.html` in your web browser:
 - Double-click `index.html`, OR

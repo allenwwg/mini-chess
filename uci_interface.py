@@ -34,7 +34,7 @@ import io
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mini_chess import ChineseChess
+from engine_selector import ChineseChess, ENGINE_LABEL
 
 # ICCS 着法: 文件(a-i) + 行(0-9) x 2
 _ICCS_RE = re.compile(r'^[a-i][0-9][a-i][0-9]$')
@@ -126,7 +126,7 @@ class UCIInterface:
 
     # ---------- 命令处理 ----------
     def handle_uci(self):
-        self._out('id name Chinese Chess Engine v2.1')
+        self._out('id name Chinese Chess Engine v2.1 [%s]' % ENGINE_LABEL)
         self._out('id author AI Assistant')
         self._out('option name UseBook type check default true')
         self._out('uciok')

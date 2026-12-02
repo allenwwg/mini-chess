@@ -1,7 +1,10 @@
 @echo off
 cd /d "%~dp0"
+setlocal
 set "PYTHONPATH=e:\works\chess\_deps"
-REM 必须用 CPython：Flask/flask-cors 在 PyPy 下兼容层不可靠。
-REM 引擎侧速度靠 UCI 子进程 (start_uci_pypy.bat) 的 PyPy 获得。
+REM Flask/flask-cors 继续用 CPython；引擎版本由 CHESS_ENGINE 决定。
+if "%CHESS_ENGINE%"=="" set "CHESS_ENGINE=cython"
+echo Starting Flask server with CHESS_ENGINE=%CHESS_ENGINE%
 "e:\works\stocker\.venv\Scripts\python.exe" chess_server.py
+endlocal
 pause

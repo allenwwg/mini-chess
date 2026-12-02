@@ -52,8 +52,11 @@
             display: flex;
             flex-direction: column;
             gap: 20px;
-            order: -1;  /* 侧栏（含走子历史）放左侧，棋盘放右侧 */
         }
+
+        /* 三列布局：左=状态/操作，中=棋盘，右=设置/历史（DOM 顺序为棋盘→左→右，用 order 调整） */
+        .left-panel  { order: -1; }
+        .right-panel { order: 1; }
 
         h1 {
             text-align: center;
@@ -518,8 +521,10 @@
                 flex: 1;
                 width: 100%;
                 max-width: 500px;
-                order: 0;  /* 窄屏单列时恢复棋盘在上、侧栏在下 */
             }
+
+            /* 窄屏单列：棋盘在上，两侧栏依次在下 */
+            .left-panel, .right-panel { order: 0; }
         }
     </style>
 </head>
@@ -541,7 +546,7 @@
             </div>
         </div>
 
-        <div class="side-panel">
+        <div class="side-panel left-panel">
             <div class="game-section">
                 <div class="status-panel">
                     <div class="status-item">
@@ -582,16 +587,18 @@
                     </button>
                 </div>
             </div>
+        </div>
 
+        <div class="side-panel right-panel">
             <div class="game-section settings-panel">
                 <h3>⚙️ 设置 (Settings)</h3>
                 <div class="setting-item">
                     <label>搜索深度 (Search Depth):</label>
                     <select id="search-depth" onchange="updateSettings()">
-                        <option value="2">简单 (Easy) - 2</option>
-                        <option value="3" selected>中等 (Medium) - 3</option>
-                        <option value="4">困难 (Hard) - 4</option>
-                        <option value="5">专家 (Expert) - 5</option>
+                        <option value="3">封顶 3 层 (fast)</option>
+                        <option value="6">封顶 6 层</option>
+                        <option value="12" selected>时间优先 (up to 12)</option>
+                        <option value="20">时间优先 (up to 20)</option>
                     </select>
                 </div>
                 <div class="setting-item">
@@ -601,6 +608,18 @@
                         <option value="5" selected>标准 (Standard) - 5s</option>
                         <option value="10">深思 (Deep) - 10s</option>
                     </select>
+                </div>
+                <div class="setting-item">
+                    <label><input type="checkbox" id="disable-books" onchange="updateSettings()"> 禁用开局库/残局库（强制搜索，便于看 nps）</label>
+                </div>
+                <div class="setting-item">
+                    <label>引擎 (Engine):</label>
+                    <select id="engine-select" onchange="switchEngine()">
+                        <option value="cy">CY 生产版 (baseline)</option>
+                        <option value="py">PY 真源 (slow)</option>
+                        <option value="m2bc">M2bc 加速版 (~1.78x)</option>
+                    </select>
+                    <div style="font-size:11px;color:#868e96;margin-top:4px;" id="engine-note">切换时保留当前局面</div>
                 </div>
             </div>
 
@@ -668,11 +687,49 @@
             fetchBoard();
         }
 
+        // Switch engine at runtime (keeps current board position)
+        async function switchEngine() {
+            const select = document.getElementById('engine-select');
+            const engineId = select.value;
+            const note = document.getElementById('engine-note');
+            note.textContent = '切换中...';
+            try {
+                const response = await fetch(`${API_BASE}/switch_engine`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ engine_id: engineId })
+                });
+                const data = await response.json();
+                if (!data.success) {
+                    note.textContent = '切换失败: ' + (data.error || 'unknown');
+                    alert('引擎切换失败: ' + (data.error || ''));
+                    select.value = gameState.engine_id;
+                    return;
+                }
+                gameState = data;
+                selectedPiece = null;
+                legalMoves = [];
+                renderBoard();
+                updateStatus();
+                updateMoveHistory();
+                note.textContent = '当前: ' + (data.engine || engineId);
+            } catch (error) {
+                console.error('Error switching engine:', error);
+                note.textContent = '切换失败（服务器未响应）';
+                select.value = gameState ? gameState.engine_id : 'cy';
+            }
+        }
+
         // Fetch current board state
         async function fetchBoard() {
             try {
                 const response = await fetch(`${API_BASE}/board`);
                 gameState = await response.json();
+                const sel = document.getElementById('engine-select');
+                if (sel && gameState.engine_id) {
+                    sel.value = gameState.engine_id;
+                    document.getElementById('engine-note').textContent = '当前: ' + (gameState.engine || gameState.engine_id);
+                }
                 renderBoard();
                 updateStatus();
                 updateMoveHistory();
@@ -1079,12 +1136,13 @@
                 document.getElementById('stat-source').textContent = '来源：—';
                 return;
             }
-            if (s.source === 'search') {
+            if (s.source === 'search' || s.source === 'search_timeout') {
                 set('stat-time', s.time.toFixed(2) + '<small> s</small>');
                 set('stat-nps', s.nps.toLocaleString());
                 set('stat-depth', String(s.depth));
                 set('stat-nodes', s.nodes.toLocaleString());
-                document.getElementById('stat-source').textContent = '来源：搜索 (Search)';
+                const label = s.source === 'search_timeout' ? '搜索超时（按实测 nodes/wall 估算）' : '搜索 (Search)';
+                document.getElementById('stat-source').textContent = '来源：' + label;
             } else {
                 const label = s.source === 'pro_book' ? '职业开局库'
                             : s.source === 'opening_book' ? '开局库'
@@ -1101,6 +1159,12 @@
             const statusSpan = document.getElementById('game-status');
             const checkWarning = document.getElementById('check-warning');
             const gameOverMsg = document.getElementById('game-over-msg');
+
+            // Show active engine in the status banner
+            const engineSel = document.getElementById('engine-select');
+            if (engineSel && gameState.engine_id) {
+                engineSel.value = gameState.engine_id;
+            }
 
             // Update current player
             if (gameState.current_player === 'red') {
@@ -1180,7 +1244,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         search_depth: searchDepth,
-                        thinking_time: thinkingTime
+                        thinking_time: thinkingTime,
+                        use_opening_book: !document.getElementById('disable-books').checked,
+                        use_pro_book: !document.getElementById('disable-books').checked,
+                        use_endgame_book: !document.getElementById('disable-books').checked
                     })
                 });
             } catch (error) {
