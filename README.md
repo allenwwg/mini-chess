@@ -37,12 +37,12 @@ Three engine variants are kept and selected by `CHESS_ENGINE`:
 | `cython` | CPython 3.12 | `mini_chess_cy.pyd` | `start_server_cython.bat` / `start_uci_cython.bat` |
 | `pypy` | PyPy 3.11 | `mini_chess.py` | `start_uci_pypy.bat` / `show_board.bat` |
 
-`start_server.bat` uses CPython Flask and defaults to `CHESS_ENGINE=caponly`.
+`start_server.bat` uses CPython Flask and defaults to `CHESS_ENGINE=evalinc`.
 The UCI `id name` and `/api/board` response include the active engine label.
 
 ### Web UI engine menu
 
-The browser menu (right panel) offers five engines, from slowest to fastest:
+The browser menu (right panel) offers six engines, from slowest to fastest:
 
 | Menu name | Internal id | Meaning |
 |---|---|---|
@@ -50,9 +50,10 @@ The browser menu (right panel) offers five engines, from slowest to fastest:
 | Cython 生产版 | `cy` | Original compiled production build (~50–67k nps midgame) |
 | S2 合并加速版 | `m2bc` | M1 + M2b + M2c merged (~1.78x CY) |
 | 位掩码攻击图版 | `bmatk` | Bitmask attack map rebuilt from incremental occupancy (~2x m2bc, ~3.5x CY) |
-| 纯吃子搜索版（最快） | `caponly` | Capture-only quiescence move generation (~1.15–1.26x bmatk, ~4.1–4.4x CY) |
+| 纯吃子搜索版 | `caponly` | Capture-only quiescence move generation (~1.15–1.26x bmatk, ~4.1–4.4x CY) |
+| 评估增量版（最快） | `evalinc` | Incremental eval terms (~1.20–1.26x caponly, ~4.9–5.6x CY) |
 
-The menu keeps the current position when switching. `caponly` is the default;
+The menu keeps the current position when switching. `evalinc` is the default;
 restart `start_server.bat` after changing engines in code.
 
 ### Step 4: Open the Game
