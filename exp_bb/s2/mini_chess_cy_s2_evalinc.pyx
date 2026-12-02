@@ -617,6 +617,78 @@ cdef inline bint _atk_has(unsigned long long lo, unsigned long long hi, int s) n
     return ((hi >> (s - 64)) & 1) != 0
 
 
+# ===== EVALINC: emit packed moves into a preallocated C buffer (no Python list) =====
+cdef inline void _gen_cols(ChineseChess self, int r, int c, int mask, bint asc,
+                           bint up, unsigned int* buf, int* n) except *:
+    cdef int b, j, t
+    if asc:
+        while mask:
+            b = mask & -mask
+            j = _BIT_OF[b]
+            mask ^= b
+            t = self._cb[r][j]
+            if t != 0 and ((t > 0) == up):
+                continue
+            if n[0] < 1024:
+                buf[n[0]] = r | (c << 4) | (r << 8) | (j << 12)
+                n[0] += 1
+    else:
+        while mask:
+            j = _HIGH_OF[mask]
+            mask ^= (1 << j)
+            t = self._cb[r][j]
+            if t != 0 and ((t > 0) == up):
+                continue
+            if n[0] < 1024:
+                buf[n[0]] = r | (c << 4) | (r << 8) | (j << 12)
+                n[0] += 1
+
+
+cdef inline void _gen_rows(ChineseChess self, int r, int c, int mask, bint asc,
+                           bint up, unsigned int* buf, int* n) except *:
+    cdef int b, i, t
+    if asc:
+        while mask:
+            b = mask & -mask
+            i = _BIT_OF[b]
+            mask ^= b
+            t = self._cb[i][c]
+            if t != 0 and ((t > 0) == up):
+                continue
+            if n[0] < 1024:
+                buf[n[0]] = r | (c << 4) | (i << 8) | (c << 12)
+                n[0] += 1
+    else:
+        while mask:
+            i = _HIGH_OF[mask]
+            mask ^= (1 << i)
+            t = self._cb[i][c]
+            if t != 0 and ((t > 0) == up):
+                continue
+            if n[0] < 1024:
+                buf[n[0]] = r | (c << 4) | (i << 8) | (c << 12)
+                n[0] += 1
+
+
+cdef inline void _gen_steps(ChineseChess self, int r, int c, int *dest, int k,
+                            bint up, bint king, unsigned int* buf, int* n) except *:
+    cdef int q, d, nr, nc, t
+    for q in range(k):
+        d = dest[q]
+        if d < 0:
+            continue
+        nr = d // 9
+        nc = d - nr * 9
+        t = self._cb[nr][nc]
+        if t != 0 and ((t > 0) == up):
+            continue
+        if king and self.kings_face_each_other_after_move(r, c, nr, nc):
+            continue
+        if n[0] < 1024:
+            buf[n[0]] = r | (c << 4) | (nr << 8) | (nc << 12)
+            n[0] += 1
+
+
 # ===== EVALINC: incremental piece bookkeeping for four eval terms =====
 cdef inline void _eval_add_piece(ChineseChess self, int code, int s) noexcept:
     cdef int ci, a, col
@@ -857,6 +929,8 @@ cdef class ChineseChess:
     cdef int _n_horse[2]
     cdef int _cannon_sq[2][4]
     cdef int _n_cannon[2]
+    # EVALINC: preallocated move buffer for zero-allocation legal move generation.
+    cdef unsigned int _mvbuf[1024]
     cdef public object _effective_time_limit
     cdef public bint stop_requested
     # 搜索辅助表
@@ -1318,16 +1392,18 @@ cdef class ChineseChess:
         return n
 
     cpdef _legal_moves_packed(self, player=None):
-        """A4 内部热路径：全部合法走法（打包 uint32 sr|sc<<4|er<<8|ec<<12），含应将过滤。"""
-        cdef int i, j, sr, sc, er, ec, v
-        cdef int w, s, ci
+        """EVALINC: 全部合法走法，写入预分配 C 缓冲区，顺序与基线逐位一致。"""
+        cdef int i, k, d, e, nr, nc, t, ro, co
+        cdef int sr, sc, er, ec, v, a
+        cdef int w, s, ci, n = 0, m2, sidx
         cdef unsigned long long m, b
-        cdef bint want_red
+        cdef unsigned int mv
+        cdef bint up, want_red
+        cdef unsigned int* buf = &self._mvbuf[0]
         if player is None:
             player = self.current_player
         want_red = (player == 'red')
 
-        moves = []
         # M2b: 只遍历本方棋子位（行主序不变，MOVE_ORDER 逐位一致）。
         ci = 0 if want_red else 1
         for w in range(2):
@@ -1338,24 +1414,91 @@ cdef class ChineseChess:
                 m ^= b
                 sr = s // 9
                 sc = s - sr * 9
-                moves.extend(self.get_piece_moves(sr, sc))
+                v = self._cb[sr][sc]
+                up = v > 0
+                a = v if up else -v
 
-        # 如果当前玩家被将军，则过滤走法，只保留解除将军的走法
+                if a == 1:
+                    if up:
+                        _gen_steps(self, sr, sc, &_KG_RED[s][0], 4, up, True, buf, &n)
+                    else:
+                        _gen_steps(self, sr, sc, &_KG_BLK[s][0], 4, up, True, buf, &n)
+                elif a == 2:
+                    if up:
+                        _gen_steps(self, sr, sc, &_AD_RED[s][0], 4, up, False, buf, &n)
+                    else:
+                        _gen_steps(self, sr, sc, &_AD_BLK[s][0], 4, up, False, buf, &n)
+                elif a == 3:
+                    for k in range(4):
+                        d = _BP_DEST[s][k]
+                        if d < 0:
+                            continue
+                        e = _BP_EYE[s][k]
+                        if e >= 0 and self._cb[e // 9][e - (e // 9) * 9] != 0:
+                            continue
+                        nr = d // 9
+                        nc = d - nr * 9
+                        if (up and nr >= 5) or ((not up) and nr <= 4):
+                            continue
+                        t = self._cb[nr][nc]
+                        if t != 0 and ((t > 0) == up):
+                            continue
+                        if n < 1024:
+                            buf[n] = sr | (sc << 4) | (nr << 8) | (nc << 12)
+                            n += 1
+                elif a == 4:
+                    ro = self._RO[sr]
+                    co = self._CO[sc]
+                    _gen_cols(self, sr, sc, _RR[sc][ro], True, up, buf, &n)
+                    _gen_rows(self, sr, sc, _RD[sr][co], True, up, buf, &n)
+                    _gen_cols(self, sr, sc, _RL[sc][ro], False, up, buf, &n)
+                    _gen_rows(self, sr, sc, _RU[sr][co], False, up, buf, &n)
+                elif a == 5:
+                    for k in range(8):
+                        d = _KN_DEST[s][k]
+                        if d < 0:
+                            continue
+                        e = _KN_LEG[s][k]
+                        if e >= 0 and self._cb[e // 9][e - (e // 9) * 9] != 0:
+                            continue
+                        nr = d // 9
+                        nc = d - nr * 9
+                        t = self._cb[nr][nc]
+                        if t != 0 and ((t > 0) == up):
+                            continue
+                        if n < 1024:
+                            buf[n] = sr | (sc << 4) | (nr << 8) | (nc << 12)
+                            n += 1
+                elif a == 6:
+                    ro = self._RO[sr]
+                    co = self._CO[sc]
+                    _gen_cols(self, sr, sc, _CR[sc][ro], True, up, buf, &n)
+                    _gen_rows(self, sr, sc, _CD[sr][co], True, up, buf, &n)
+                    _gen_cols(self, sr, sc, _CL[sc][ro], False, up, buf, &n)
+                    _gen_rows(self, sr, sc, _CU[sr][co], False, up, buf, &n)
+                elif a == 7:
+                    if up:
+                        _gen_steps(self, sr, sc, &_PW_RED[s][0], 3, up, False, buf, &n)
+                    else:
+                        _gen_steps(self, sr, sc, &_PW_BLK[s][0], 3, up, False, buf, &n)
+
+        # 被将军时逐着过滤，原地压缩到缓冲区前段（顺序不变）
         if self.is_in_check(player):
-            valid_moves = []
-            for move in moves:
-                sr = move & 15
-                sc = (move >> 4) & 15
-                er = (move >> 8) & 15
-                ec = (move >> 12) & 15
+            m2 = 0
+            for i in range(n):
+                mv = buf[i]
+                sr = mv & 15
+                sc = (mv >> 4) & 15
+                er = (mv >> 8) & 15
+                ec = (mv >> 12) & 15
                 captured_piece = self.make_move(sr, sc, er, ec, track_check=False)
-                # 检查移动后是否仍然被将军
                 if not self.is_in_check(player):
-                    valid_moves.append(move)
+                    buf[m2] = mv
+                    m2 += 1
                 self.undo_move(sr, sc, er, ec, captured_piece)
-            return valid_moves
-        else:
-            return moves
+            n = m2
+
+        return [buf[i] for i in range(n)]
 
     cpdef get_all_legal_moves(self, player=None):
         """公开 API：返回 (sr,sc,er,ec) 元组列表（顺序=内部打包生成序，逐位不变）。

@@ -617,10 +617,7 @@
                     <select id="engine-select" onchange="switchEngine()">
                         <option value="py">Python 参考版（最慢，语义对照）</option>
                         <option value="cy">Cython 生产版（部署基线）</option>
-                        <option value="m2bc">S2 合并加速版（约 1.8x CY）</option>
-                        <option value="bmatk">位掩码攻击图版（约 3.5x CY）</option>
-                        <option value="caponly">纯吃子搜索版（约 4.2x CY）</option>
-                        <option value="evalinc" selected>评估增量版（最快，约 5.3x CY）</option>
+                        <option value="evalinc" selected>S2 合并加速版（最快，约 5.5x CY）</option>
                     </select>
                     <div style="font-size:11px;color:#868e96;margin-top:4px;" id="engine-note">切换时保留当前局面</div>
                 </div>

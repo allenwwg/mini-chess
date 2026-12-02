@@ -1,8 +1,8 @@
 """Runtime engine pool for the HTML UI.
 
-Engines (slow -> fast): Python reference / Cython production / S2 merged /
-bitmask attack map / capture-only quiescence / incremental eval (default).
-The engine_selector.py picks ONE engine at
+Engines (slow -> fast): Python reference / Cython production /
+merged S2 engine (default). Historical S2 checkpoints remain in exp_bb/s2
+as provenance but are no longer exposed in the UI. The engine_selector.py picks ONE engine at
 process start via CHESS_ENGINE; this module loads all ChineseChess classes on
 demand and migrates the live game state between them, so the UI can switch
 engines mid-game without losing the board. Only UI-facing files use this module;
@@ -16,7 +16,7 @@ import sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 S2_DIR = os.path.join(ROOT, 'exp_bb', 's2')
 
-ENGINE_IDS = ('py', 'cy', 'm2bc', 'bmatk', 'caponly', 'evalinc')
+ENGINE_IDS = ('py', 'cy', 'evalinc')
 ENGINE_META = {
     'py': {
         'label': 'Python 参考版',
@@ -28,25 +28,10 @@ ENGINE_META = {
         'module': 'mini_chess_cy',
         'note': '部署基线，中局 50–67k nps',
     },
-    'm2bc': {
-        'label': 'S2 合并加速版',
-        'module': 'mini_chess_cy_s2_m2bc',
-        'note': 'M1+M2b+M2c，约 1.78x CY（中局 77–126k nps）',
-    },
-    'bmatk': {
-        'label': '位掩码攻击图版',
-        'module': 'mini_chess_cy_s2_bmatk',
-        'note': 'S2 之上重建位掩码攻击图，约 2x m2bc / 3.5x CY',
-    },
-    'caponly': {
-        'label': '纯吃子搜索版',
-        'module': 'mini_chess_cy_s2_caponly',
-        'note': '静态搜索只生成吃子，约 1.15–1.26x bmatk / 4.1–4.4x CY',
-    },
     'evalinc': {
-        'label': '评估增量版（最快）',
-        'module': 'mini_chess_cy_s2_evalinc',
-        'note': '四项评估子项增量维护，约 1.20–1.26x caponly / 4.9–5.6x CY',
+        'label': 'S2 合并加速版（最快）',
+        'module': 'mini_chess_cy_s2_evalmerged',
+        'note': '位掩码攻击图 + 纯吃子生成 + 增量评估 + 零分配走法，约 5.2–5.8x CY',
     },
 }
 
@@ -60,7 +45,7 @@ def _load_class(engine_id):
         raise ValueError('unknown engine_id: %r' % (engine_id,))
     meta = ENGINE_META[engine_id]
     name = meta['module']
-    if engine_id in ('m2bc', 'bmatk', 'caponly', 'evalinc'):
+    if engine_id == 'evalinc':
         # pyd lives in exp_bb/s2; its PyInit name must match the file stem.
         if S2_DIR not in sys.path:
             sys.path.insert(0, S2_DIR)
