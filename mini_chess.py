@@ -398,19 +398,36 @@ class ChineseChess:
                 if (player == 'red' and piece.isupper()) or (player == 'black' and piece.islower()):
                     moves.extend(self.get_piece_moves(i, j))
 
-        # 如果当前玩家被将军，则过滤走法，只保留解除将军的走法
-        if self.is_in_check(player):
-            valid_moves = []
-            for move in moves:
-                start_row, start_col, end_row, end_col = move
+        # 合法性过滤（照面/牵制修复，与 Cython 版同源）：
+        # 已被将军 => 全部 make/check/undo；未被将军 => 仅过滤「起点在将的行列或象眼、
+        # 或终点在将的行列」的着法，其余着法绝不暴露将，直接保留。
+        in_check = self.is_in_check(player)
+        kr = kc = -1
+        if not in_check:
+            king_ch = 'K' if player == 'red' else 'k'
+            for i in range(10):
+                for j in range(9):
+                    if self.board[i][j] == king_ch:
+                        kr, kc = i, j
+                        break
+                if kr >= 0:
+                    break
+        valid_moves = []
+        for move in moves:
+            start_row, start_col, end_row, end_col = move
+            sensitive = (in_check or start_row == kr or start_col == kc
+                         or end_row == kr or end_col == kc)
+            if (not sensitive) and start_row in (kr - 1, kr + 1) and start_col in (kc - 1, kc + 1):
+                sensitive = True
+            if sensitive:
                 captured_piece = self.make_move(start_row, start_col, end_row, end_col, track_check=False)
                 # 检查移动后是否仍然被将军
                 if not self.is_in_check(player):
                     valid_moves.append(move)
                 self.undo_move(start_row, start_col, end_row, end_col, captured_piece)
-            return valid_moves
-        else:
-            return moves
+            else:
+                valid_moves.append(move)
+        return valid_moves
 
     def is_under_attack(self, row, col, player):
         """判断位置(row, col)是否被对方玩家攻击"""
@@ -1298,18 +1315,35 @@ class ChineseChess:
                         if self.board[move[2]][move[3]] != '.':
                             moves.append(move)
 
-        # 过滤掉导致被将军的走法
-        if self.is_in_check(player):
-            valid_moves = []
-            for move in moves:
-                start_row, start_col, end_row, end_col = move
+        # 合法性过滤（照面/牵制修复，与 get_all_legal_moves 同源）：
+        # 已被将军 => 全部 make/check/undo；未被将军 => 仅过滤「起点在将的行列或象眼、
+        # 或终点在将的行列」的着法，其余吃子着法绝不暴露将，直接保留。
+        in_check = self.is_in_check(player)
+        kr = kc = -1
+        if not in_check:
+            king_ch = 'K' if player == 'red' else 'k'
+            for i in range(10):
+                for j in range(9):
+                    if self.board[i][j] == king_ch:
+                        kr, kc = i, j
+                        break
+                if kr >= 0:
+                    break
+        valid_moves = []
+        for move in moves:
+            start_row, start_col, end_row, end_col = move
+            sensitive = (in_check or start_row == kr or start_col == kc
+                         or end_row == kr or end_col == kc)
+            if (not sensitive) and start_row in (kr - 1, kr + 1) and start_col in (kc - 1, kc + 1):
+                sensitive = True
+            if sensitive:
                 captured_piece = self.make_move(start_row, start_col, end_row, end_col, track_check=False)
                 if not self.is_in_check(player):
                     valid_moves.append(move)
                 self.undo_move(start_row, start_col, end_row, end_col, captured_piece)
-            return valid_moves
-
-        return moves
+            else:
+                valid_moves.append(move)
+        return valid_moves
 
     def quiescence_search(self, alpha, beta, depth, start_time, maximizing_player=True, ply=0):
         """静态搜索 - 与 alpha_beta_search 同一套绝对分数口径（红正黑负）。

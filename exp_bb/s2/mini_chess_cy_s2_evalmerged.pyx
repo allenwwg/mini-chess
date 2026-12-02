@@ -1482,21 +1482,40 @@ cdef class ChineseChess:
                     else:
                         _gen_steps(self, sr, sc, &_PW_BLK[s][0], 3, up, False, buf, &n)
 
-        # 被将军时逐着过滤，原地压缩到缓冲区前段（顺序不变）
-        if self.is_in_check(player):
-            m2 = 0
-            for i in range(n):
-                mv = buf[i]
-                sr = mv & 15
-                sc = (mv >> 4) & 15
-                er = (mv >> 8) & 15
-                ec = (mv >> 12) & 15
+        # 合法性过滤（照面/牵制修复，与参考 get_all_legal_moves 同源）：
+        #  - 已被将军：逐着 make/check/undo，保留全部应将着法（原逻辑）。
+        #  - 未被将军：只有「起点在将的行列或象眼、或终点在将的行列」的着法才可能
+        #    把己方将暴露（车/炮牵制、将帅照面、象眼解堵），仅需对这类着法过滤；
+        #    其余着法绝不会暴露将，直接保留。原地压缩，顺序与基线逐位一致。
+        cdef bint in_chk, sensitive
+        cdef int kr, kc
+        in_chk = self.is_in_check(player)
+        if want_red:
+            kr = self._KR
+            kc = self._KC
+        else:
+            kr = self._BR
+            kc = self._BC
+        m2 = 0
+        for i in range(n):
+            mv = buf[i]
+            sr = mv & 15
+            sc = (mv >> 4) & 15
+            er = (mv >> 8) & 15
+            ec = (mv >> 12) & 15
+            sensitive = in_chk or (sr == kr) or (sc == kc) or (er == kr) or (ec == kc)
+            if (not sensitive) and (sr == kr - 1 or sr == kr + 1) and (sc == kc - 1 or sc == kc + 1):
+                sensitive = True
+            if sensitive:
                 captured_piece = self.make_move(sr, sc, er, ec, track_check=False)
                 if not self.is_in_check(player):
                     buf[m2] = mv
                     m2 += 1
                 self.undo_move(sr, sc, er, ec, captured_piece)
-            n = m2
+            else:
+                buf[m2] = mv
+                m2 += 1
+        n = m2
 
         return [buf[i] for i in range(n)]
 
@@ -2532,21 +2551,35 @@ cdef class ChineseChess:
                     else:
                         _cap_steps(self, i, j, &_PW_BLK[s][0], 3, up, False, moves)
 
-        # 过滤掉导致被将军的走法（与基线完全相同）
-        if self.is_in_check(player):
-            valid_moves = []
-            for move in moves:
-                sr = move & 15
-                sc = (move >> 4) & 15
-                er = (move >> 8) & 15
-                ec = (move >> 12) & 15
+        # 合法性过滤（照面/牵制修复，与 get_all_legal_moves 同源）：
+        # 已被将军 => 全部 make/check/undo；未被将军 => 仅过滤「起点在将的行列或象眼、
+        # 或终点在将的行列」的着法，其余吃子着法绝不暴露将，直接保留。
+        cdef bint in_chk, sensitive
+        cdef int kr, kc
+        in_chk = self.is_in_check(player)
+        if want_red:
+            kr = self._KR
+            kc = self._KC
+        else:
+            kr = self._BR
+            kc = self._BC
+        valid_moves = []
+        for move in moves:
+            sr = move & 15
+            sc = (move >> 4) & 15
+            er = (move >> 8) & 15
+            ec = (move >> 12) & 15
+            sensitive = in_chk or (sr == kr) or (sc == kc) or (er == kr) or (ec == kc)
+            if (not sensitive) and (sr == kr - 1 or sr == kr + 1) and (sc == kc - 1 or sc == kc + 1):
+                sensitive = True
+            if sensitive:
                 captured_piece = self.make_move(sr, sc, er, ec, track_check=False)
                 if not self.is_in_check(player):
                     valid_moves.append(move)
                 self.undo_move(sr, sc, er, ec, captured_piece)
-            return valid_moves
-
-        return moves
+            else:
+                valid_moves.append(move)
+        return valid_moves
 
     def quiescence_search(self, alpha, beta, depth, start_time, maximizing_player=True, ply=0):
         """静态搜索 - 与 alpha_beta_search 同一套绝对分数口径（红正黑负）。
