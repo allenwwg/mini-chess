@@ -30,8 +30,8 @@ ENGINE_META = {
     },
     'evalinc': {
         'label': 'S2 合并加速版（最快）',
-        'module': 'mini_chess_cy_s2_evalmerged',
-        'note': '位掩码攻击图 + 纯吃子生成 + 增量评估 + 零分配走法，约 5.2–5.8x CY',
+        'module': 'mini_chess_cy_s2_srcopt',
+        'note': '位掩码攻击图 + 纯吃子生成 + 增量评估 + 零分配走法 + 搜索层微优化，约 5.2–5.8x CY',
     },
 }
 
