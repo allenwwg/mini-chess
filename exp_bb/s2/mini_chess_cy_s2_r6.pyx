@@ -976,9 +976,9 @@ cdef class ChineseChess:
     cdef unsigned long long _zkey_c
     cdef unsigned long long _ph[8192]
     cdef int _ph_len
-    cdef unsigned long long _rk[16384]
-    cdef int _rc[16384]
-    cdef unsigned char _ru[16384]
+    cdef unsigned long long _rk[1048576]
+    cdef int _rc[1048576]
+    cdef unsigned char _ru[1048576]
     # R5: killer/history 的 C 数组（搜索热路径唯一事实源；公开属性 killer_moves/
     # history_table 保留为兼容镜像，不再驱动搜索）。_km: 0=none（packed move 恒非 0）；
     # _hist: int64（与旧 dict 版 int 算术逐位一致，保 value-neutral）。
@@ -2966,30 +2966,44 @@ cdef class ChineseChess:
         （init_board 先清簿记后重算 key；此刻 _zobrist_key 可能尚未赋值）。"""
         cdef int i
         self._ph_len = 0
-        for i in range(16384):
+        for i in range(1048576):
             self._ru[i] = 0
         self._zkey_c = 0
 
     # 注意：本族函数禁止用 except -1——-1 是"未命中"的合法返回值，
     # Cython 会把调用点的合法 -1 误判为异常（__PYX_ERR），导致搜索中途
     # 抛 SystemError/状态损坏（R6 首版 0xC0000005 根因）。
+    # R6 修复(2026-12-04)：表容量 16384→1<<20；_rep_slot_c 加探测上限=容量，
+    # 表被活跃+墓碑填满（无 _ru==0 空槽）时 insert 返回 -2（放弃该 key 簿记）、
+    # query 返回 -1（漏判重），杜绝开地址探测死循环——depth-12 中局不同局面数
+    # 远超旧容量 16384 即触发死循环卡死 UI 的根因。降级仅少剪枝，不影响走法正确性。
     cdef int _rep_slot_c(self, unsigned long long k, bint for_insert) except *:
         cdef int i
-        i = <int>((k ^ (k >> 32)) & 16383)
+        cdef int n
+        i = <int>((k ^ (k >> 32)) & 1048575)
+        n = 0
         if for_insert:
             while self._ru[i] == 1:
                 if self._rk[i] == k:
                     return i
-                i = (i + 1) & 16383
+                i = (i + 1) & 1048575
+                n += 1
+                if n >= 1048576:
+                    return -2
             return i
         while self._ru[i] != 0:
             if self._ru[i] == 1 and self._rk[i] == k:
                 return i
-            i = (i + 1) & 16383
+            i = (i + 1) & 1048575
+            n += 1
+            if n >= 1048576:
+                return -1
         return -1
 
     cdef void _rep_inc_c(self, unsigned long long k) except *:
         cdef int i = self._rep_slot_c(k, 1)
+        if i < 0:
+            return  # 表满：放弃该 key 判重簿记（安全降级，不影响走法正确性）
         if self._ru[i] == 1:
             self._rc[i] += 1
         else:

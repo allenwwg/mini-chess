@@ -47,6 +47,8 @@ _bb_*.json
 # 临时残留（UI 日志、备份副本、误生成文件）
 _ui.err
 _ui.out
+_ui_server.err
+_ui_server.out
 *.copy
 *.badcopy
 $null
