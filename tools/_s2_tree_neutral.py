@@ -52,6 +52,8 @@ def reset(g):
     g.transposition_table = {}
     g.killer_moves = [[None, None] for _ in range(g.max_ply)]
     g.history_table = {}
+    if hasattr(g, '_reset_search_state_c'):  # R5: C 侧 killer/history 同步清零
+        g._reset_search_state_c()
     g.search_generation = 0
     g.nodes_searched = 0
     g.thinking_time = 300

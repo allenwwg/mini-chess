@@ -30,8 +30,8 @@ ENGINE_META = {
     },
     'evalinc': {
         'label': 'S2 合并加速版（最快）',
-        'module': 'mini_chess_cy_s2_srcopt',
-        'note': '位掩码攻击图 + 纯吃子生成 + 增量评估 + 零分配走法 + 搜索层微优化，约 5.2–5.8x CY',
+        'module': 'mini_chess_cy_s2_r5',
+        'note': '位掩码攻击图 + 纯吃子生成 + 增量评估 + 零分配走法 + 搜索层微优化 + per-ply 走法缓冲(R1) + 搜索循环下沉 C(R2) + 状态 C 结构化(R3) + 合法性过滤/check 测试 C 核(R4) + 搜索热路径 C 级 make/undo + killer/history C 数组 + code 索引 Zobrist(R5)，同体实测 ~615–714k nps P00',
     },
 }
 

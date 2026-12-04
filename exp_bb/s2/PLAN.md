@@ -152,6 +152,11 @@ Workspace：e:/works/chess
 | 评估增量版 evalinc（caponly 之上） | **DONE·已合并 fastgen 并作为 UI 唯一快速引擎（2026-12-02）**：原 pyd f5c541a4 的四项评估增量正确性与速度已验证；随后把 fastgen 零分配走法合入同一 id，新 pyd 040bda61（模块名 `mini_chess_cy_s2_evalmerged`，因旧二进制仍被服务占用）。合并版门禁 PASS、374 局面着法/搜索等价、vs CY 5.25~5.77x。详见 §7.4/§7.6 |
 | 零分配走法版 fastgen（evalinc 之上） | **DONE·已合并进 evalinc，不再单独暴露（2026-12-02）**：正确性 PASS/GO（pyd f59157d0）+ 374 局面着法列表逐位相等（含 9 被将局面）+ 双树中性 6/6 + 同体 vs evalinc 中位 1.054~1.061x；其改动已并入合并版 pyd 040bda61。详见 §7.5/§7.6 |
 | 搜索层微优化版 srcopt（evalmerged 之上） | **DONE·已采纳为默认（2026-12-03，engine_pool evalinc 槽模块 evalmerged→srcopt，id/菜单不变）**：正确性 PASS/GO（pyd 3f6eecc4，固化 .gated3f6eecc4）+ 七段 strict/--m3（PERFT 59 零 mismatch/quirk 1080+11/MOVE_ORDER 0 mismatch/TT 全过，nodes_diffs=2 仍 D10 签名）+ 双树中性 vs evalmerged 6/6 EQ；同体 vs evalmerged 两遍独立配对中位 P00 1.022/1.031、P02 1.010/1.018（一致正）、P03 1.036/0.998（抖动），稳健 ~+2%。改动：#3 LMR 条件冗余 is_in_check 改用已算的 gives_check（value-neutral）+ #1 order_moves 去 (score,move) 元组列表改 key= 稳定排序（score 逐位一致）。诚实：增量仅 ~+2%，走法装箱并非主导热点，远小于初估 5-15%。详见 §7.7 |
+| R1 per-ply 走法缓冲（§7.8 第一阶段，srcopt 之上） | **DONE·候选验证通过（2026-12-03）**：正确性 PASS/GO（pyd 0b08aa8f，固化 .gated0b08aa8f）+ 七段 strict/--m3（PERFT 59/quirk 1080+11/MOVE_ORDER 0 mismatch/TT 全过，nodes_diffs=2 仍 D10 签名）+ 双树中性 vs srcopt 6/6 EQ（value+nodes 全等）；同体 vs srcopt 两遍独立配对中位 P00 1.133/1.133、P02 1.108/1.121、P03 1.055/1.095（一致正、零节流），稳健 ~+10-12%——R1 是 §7.2-7.7 以来最大单项增量。详见 §7.9 |
+| R2 搜索循环下沉 C（§7.8 第二阶段，r1 之上） | **DONE·收益已随 r3 生效（2026-12-03 曾切默认，2026-12-04 由 r3 接替；r2 源码含 r1 全部改动，收益随 r3 一并落地）**：正确性 PASS/GO（pyd 6743024c，固化 .gated6743024c）+ 七段 strict/--m3（nodes_diffs=2 仍 D10 签名）+ 树中性 vs r1 6/6 EQ（value+nodes 全等）；同体 vs r1 两遍独立配对中位 P00 1.036/1.037、P02 1.069/1.079、P03 1.036/1.058（三位置两遍一致正），稳健 ~+4-8%。详见 §7.10 |
+| R3 状态 C 结构化（§7.8 第三阶段，r2 之上） | **DONE·已采纳为默认（2026-12-04，user 裁定切换，engine_pool evalinc 槽 r2→r3，id/菜单不变）**：正确性 PASS/GO（pyd eba171fb，固化 .gatedeba171fb）+ 七段 strict/--m3（nodes_diffs=2 仍 D10 签名）+ 树中性 vs r2 6/6 EQ（value+nodes 全等）；同体 vs r2 两遍独立配对中位 P00 1.098/1.087（10 对全无节流）、P02 1.231/1.237、P03 1.174/1.172（后段热节流双方同态），P00 干净口径 ~+9%。详见 §7.11 |
+| R4 movegen 合法性过滤 C 化（§7.12，r3 之上） | **DONE·已采纳为默认（2026-12-04，user 裁定切换，evalinc 槽 r3→r4）**：正确性 PASS/GO（pyd e25e0f5a，固化 .gatede25e0f5a）+ 七段 strict/--m3（nodes_diffs=2 仍 D10 签名）+ 树中性 vs r3 6/6 EQ（value+nodes 全等）；同体 vs r3 两遍独立配对中位 P00 **1.8865/1.8918**（干净口径 ~+89%）、P02 1.6487/1.6891、P03 2.0362/2.0488（后段热节流），全部 30 对 value_eq+nodes_eq；P00 绝对 ~530-572k nps——**500k 线已破**。首版 capture 占位位恢复 bug（PERFT 77 失配）已修。详见 §7.12 |
+| R5 搜索热路径 C 级 make/undo + killer/history C 数组 + code 索引 Zobrist（§7.13，r4 之上） | **DONE·已采纳为默认（2026-12-04，user 裁定切换，evalinc 槽 r4→r5，id/菜单不变；_s2_ui_smoke 全绿）**：正确性 PASS/GO（pyd 8b6f0c4c，固化 .gated8b6f0c4c）+ 七段 strict/--m3（nodes_diffs=2 仍 D10 签名）+ 树中性 vs r4 6/6 EQ（value+nodes 全等）；同体 vs r4 门禁构建权威遍（15/15 对 value_eq+nodes_eq）：P00 **1.3642**（5 对全无节流）、P02 1.2766、P03 1.2376（无节路口径 1.3610）；P00 绝对 ~615-714k nps、P03 峰值 ~1.09M nps。首版 `_hist` 4096 槽假设 4x4bit 上限误（棋盘 10x9，packed 上限 34816）致门禁 E03 value 分歧+6/6 nodes 漂移，扩 65536 槽后全绿；差分诊断（r4d 孪生 `_fp` 指纹法）与单行补丁截断事故教训入册。详见 §7.13 |
 | M2d 增量 attack maps（攻 eval 剩余慢项） | DEFERRED/HOLD（main 2026-12-02 暂缓令） | 200k 生命线判定必须先拿 m2bc 合并同体数；dev4 的 m2d.pyx 若已动手则产物留盘冻结、不编译不门禁不测速。待 m2bc 合并同体数出来后由 main 裁 M2d 是否重启 / 200k 目标是否重定义 |
 | M3 搜索减节点 + Cython 深化 | DEFERRED（main 定位修正） | nps=nodes/wall，减节点不必然提 nps ⇒ 定位改棋力（同时间更深）非 nps 达标依靠；仅在 M2b/M2c 出数后视缺口再启。原「M2a 外推<3x 触发器」已触发但按新定位不立即启动 M3，改由 M2b+M2c 复合缺口决定。生命线：200k 需 2.1-2.8x，复合仍不足则据实向 user 重定义目标不虚报 |
 | 团队重派（宿主级重启） | DONE | 2026-12-01：pm/dev2/qa 接连 error 会话终止，全成员重派 + 磁盘盘点确认（§5 R11 升级三/R12c）。产物在盘不重做：M0/M1 全部签字产物齐全，m2a.pyx 与 m1.pyx 字节全等=零进展，仅续跑 M2a。接管映射：dev3=M2a、qa2=门禁、pm2=台账与进度收拢。已批准裁定全部不变 |
@@ -226,4 +231,112 @@ Workspace：e:/works/chess
 - **编译/固化**：单目标 `build_s2.bat mini_chess_cy_s2_srcopt`；pyd sha8=3f6eecc4，固化副本 `.gated3f6eecc4`，provenance `data/_s2_provenance_srcopt.json`（pyx 80142876 / c fed93bd3）。
 - **正确性**：`_s2_gate.py --only mini_chess_cy_s2_srcopt --m3` 七段 PASS/GO（PERFT 59 零 mismatch 含 d5 硬门禁 / quirk 1080+11 / **MOVE_ORDER 0 mismatch**（证明 #1 未改走法顺序）/ TT 全过；SEARCH nodes_diffs=2 仍 D10 签名）；`_s2_tree_neutral.py --base mini_chess_cy_s2_evalmerged --cand mini_chess_cy_s2_srcopt` 6/6 EQ（value+nodes 全等）。
 - **速度（同体实测、不相乘）**：`_s2_pair_srcopt.py` 5 对/局面、GAP=1.0s、零 throttle、两遍独立复测：P00 1.022/1.031、P02 1.010/1.018（两遍一致正）、P03 1.036/0.998（抖动，含 1 个 0.893 对）。稳健中位 ~**1.02x**（+2%）。绝对水位 P00 ~205-230k、P02 ~274-304k、P03 ~265-302k nps（降频抖动，倍率比绝对值可信）。
-- **状态**：候选正确、value-neutral、小幅正收益（~+2%）。**未设为默认**——增益小，是否把 srcopt 提为 UI 默认引擎（替换 evalmerged，需同步 engine_pool/index.html/README + 重启服务）待 user 裁定；若采纳需再补一次对 CY 的同体配对（禁外推 5.25-5.77x）。历史产物保留在 `exp_bb/s2/`。
+- **状态**：候选正确、value-neutral、小幅正收益（~+2%）。**已采纳为默认（2026-12-03，`0a792d3`）**：`engine_pool.py` 的 `evalinc` 槽模块 evalmerged→srcopt（id/菜单不变），README 同步；未补对 CY 的同体配对，vs CY 5.2–5.8x 沿用 evalmerged 配对（5.25–5.77x）外推。历史产物保留在 `exp_bb/s2/`。
+
+### 7.8 框架级重写（搜索层）冲刺计划（2026-12-03，未开工，待 user 批准）
+
+> 本节把 §7.1 的「框架级重写」落成可执行计划。经 §7.2–7.7 的增量优化后，原「全位棋盘走法生成 + 增量评估 + 零 Python 对象分配」三件事中，走法生成（caponly/fastgen）与增量评估（evalinc）已落地，**真正剩下的范围收窄到搜索层**。本节只规划搜索层改造，不动已完成的走法/评估项。
+
+- **定位**：这是「再上一个量级」的唯一路径——把中局 d4 从「干净计时 200k+」变成「**降频/多进程并发下仍稳健 ≥200k**」，并冲 §0 的力争线 **500k nps**。非又一轮微优化，是搜索核心重写。
+
+- **现状基线（当前默认 srcopt，UI id `evalinc`，pyd 3f6eecc4）**：中局 d4 约 P00 205–230k / P02 274–304k / P03 265–302k nps（降频抖动，倍率比绝对值可信），vs 生产 CY 约 5.2–5.8x。200k 硬指标在单进程干净计时下已越过，短板是**降频/并发下的稳健性**与**距 500k 的量级差**。
+
+- **根因（srcopt.pyx 实读）**：
+  - `cdef unsigned int _mvbuf[1024]`（line 933）是**单一共享**走法缓冲 → 递归不安全，`_legal_moves_packed`（line 1394/1402）每节点必须把缓冲**物化成 Python list** 再返回，否则被更深节点覆盖。
+  - `alpha_beta_search`（line 1931）、`order_moves`（line 2399）是 `def`（Python 级方法）→ 每层递归**跨 Python 函数/属性边界**，节点级开销大。
+  - 棋盘状态（zobrist/占用/棋子位置表/killer/history/TT）走 Python 属性访问，make/undo/eval 每步都有属性查找与对象分配。
+
+- **改造点（3 个独立候选，递进，各自过门禁）**：
+  | ID | 改造 | 做法 | 消除的开销 |
+  |---|---|---|---|
+  | R1 | **per-ply 走法缓冲** | 单 `_mvbuf[1024]` → 按深度分层 `_mvbufs[MAX_PLY][1024]`（或显式栈），每层递归独占一块 | 每节点末尾 Python list 装箱 |
+  | R2 | **搜索循环下沉 C** | `alpha_beta_search`/`order_moves` 由 `def` 改 `cdef`/`cpdef`，局部变量类型化，递归留在 C 内 | 每节点跨 Python 函数/属性边界 |
+  | R3 | **状态 C 结构化** | 棋盘状态改为 C 结构体 / typed memoryview，make/undo/eval/search 全 C 访问 | Python 属性查找 + 对象分配 |
+  - R1+R2+R3 合力即达成「热路径零 Python 对象分配」，不单列候选。
+
+- **预期目标**：
+  - **主目标**：中局 d4 在降频/并发下稳健 ≥200k，并冲 **500k**（§0 力争线）。
+  - **正确性硬约束**：搜索树零改动 → value+nodes 全等、perft 逐位（含 d5 硬门禁）、两个 quirk 原样保留、**棋力不变**；全部走七段门禁 strict+--m3 + 双树中性（vs 直接基底主判 + vs 上一候选交叉）+ 配对 A/B（±5% 复测）。
+  - **度量口径**：同体配对 vs srcopt 与 vs CY 各跑 5-rep 中位、GAP 1.0s、原始 rep 落盘；**倍率比绝对值可信**（本机降频抖动）。
+
+- **风险 / 工作量**：**高**。改递归结构 + 状态布局，任何一处语义漂移都会破 value 全等；建议按 R1→R2→R3 顺序做 3 个独立候选，每个独立过门禁、独立 A/B（沿用 M1–M3 纪律），**不合并提交**，便于定位与回退。R1 收益最确定（直接砍掉每节点 list 装箱），R2/R3 收益待 R1 落地后重新剖析再定。
+
+- **状态**：未开工。等 user 批准；批准前不启动、不建候选 pyx。
+
+### 7.9 R1：per-ply 走法缓冲（2026-12-03，§7.8 第一阶段已落地）
+
+- **动机**：§7.8 根因首项——单共享 `_mvbuf[1024]` 递归不安全，`_legal_moves_packed` 每节点必须把缓冲**物化成 Python list** 再返回（否则被更深节点覆盖），这是每节点末尾的装箱开销。R1 按深度分层消除它。
+- **改动**：新候选 `mini_chess_cy_s2_r1.pyx`（源 srcopt）。
+  - `cdef unsigned int _mvbuf[1024]`（公开/perft/根列表路径保留）+ 新增 `cdef unsigned int _mvbufs[64][1024]`（per-ply，每层递归独占 `_mvbufs[ply]`，更深递归不会覆盖本层走法表）。
+  - `_legal_moves_packed` 主体抽成 `cdef _gen_legal_moves_buf(buf, player)`（写调用方 1024 槽缓冲、返回走法数，不再物化 list）；公开 `_legal_moves_packed` 退化为薄包装（perft/UI/根列表照旧）。
+  - 新增 `cdef _gen_capture_moves_buf(buf)`（quiescence 用；发射序/过滤与 `get_capture_moves` 同源）。
+  - 新增 `cdef _sort_moves_buf(buf, n, ply_i, tt_move)`：C 级**稳定插入排序**（降序、同分保生成序），score 语义与 `order_moves/_score` 逐位一致（TT 1000000 / MVV-LVA / killer / history）。
+  - `alpha_beta_search` 与 `quiescence_search` 热路径直接消费 `_mvbufs[ply]`（max/min/q 三处循环），**不再逐节点物化 Python list**；`ply >= 64` 防御性回退旧 list 路径。
+  - 公开 `get_all_legal_moves`/perft/根列表路径不变。
+- **踩坑（已修）**：初版 `_gen_capture_moves_buf` 的合法性过滤在 `make_move` 之后误用 `is_in_check(self.current_player)`——`make_move` 已把 `current_player` 翻到对方，条件反了（把给出将的合法吃子误删、自困非法吃子误留）。改为循环前固定 `mover=self.current_player`、make 后查 `is_in_check(mover)`，与原始 `get_capture_moves` 的 `is_in_check(player)` 对齐。修复后诊断（`_diag_legal/_diag_captures/_diag_sort` 临时探针）legal/cap/sort 三类 0 mismatch，探针已删。
+- **编译/固化**：单目标 `build_s2.bat mini_chess_cy_s2_r1`；pyd sha8=0b08aa8f，固化副本 `.gated0b08aa8f`，provenance `data/_s2_provenance_r1.json`（pyx 26c15cc1 / c a376acef）。
+- **正确性**：`_s2_gate.py --only mini_chess_cy_s2_r1 --m3` 七段 PASS/GO（PERFT 59 零 mismatch / quirk 1080+11 / **MOVE_ORDER 0 mismatch** / TT 全过；SEARCH nodes_diffs=2 仍 D10 签名）；`_s2_tree_neutral.py --base mini_chess_cy_s2_srcopt --cand mini_chess_cy_s2_r1` **6/6 EQ（value+nodes 全等）**。
+- **速度（同体实测、不相乘）**：`_s2_pair_r1.py` 5 对/局面、GAP=1.0s、零 throttle、两遍独立复测：P00 1.133/1.133、P02 1.108/1.121、P03 1.055/1.095（三位置两遍**一致正**），稳健中位 ~**1.10x（+10~12%）**——§7.2–7.7 增量（~+2% 量级）以来最大单项。绝对水位 P00 ~255-265k / P02 ~320-338k / P03 ~295-336k nps（降频抖动，倍率比绝对值可信）。
+- **状态**：候选正确、value-neutral、显著正收益。**收益已随 r2 采纳为默认（2026-12-03，user 裁定 r1/r2 合并切换：engine_pool `evalinc` 槽直接 srcopt→r2，见 §7.10）**；r1 本身不作为独立默认槽位（r2 源码含 r1 全部改动）。历史产物保留在 `exp_bb/s2/`。
+
+### 7.10 R2：搜索循环下沉 C（2026-12-03，§7.8 第二阶段已落地）
+
+- **动机**：R1 之后每节点剩余 Python 函数边界 = 递归调用（ab→ab / ab→q 每内部节点 1 次 + q 递归）+ `probe_tt`/`store_tt_entry`（各 1 次）+ `update_killer_moves`/`update_history`（cutoff/improvement 节点）+ `get_zobrist_key`。R2 把这些边界全部消除，递归留在 C 内。
+- **改动**：新候选 `mini_chess_cy_s2_r2.pyx`（源 r1，逐字移植）。
+  - `alpha_beta_search` → `cdef double _ab_search(int depth, double alpha/beta, bint maximizing, double start_time, int ply, bint allow_null, int extensions) except *`：类型化局部量（score/depth 用 double/int，move 用 unsigned int），递归直接 C 调用；原 `def` 退化为公开薄包装（外部/迭代加深入口不变）。
+  - `quiescence_search` → `cdef double _q_search(...)` 同构移植；`stand_pat`（原 None 判定）改为 `double + has_sp` 标志。
+  - 新增 `cdef _probe_tt_c`/`cdef _store_tt_c`：body 与公开 `probe_tt`（带窗口分支）/`store_tt_entry` 逐字一致；公开方法保留默认参数，退化为薄包装（无窗口调用用 1e300 极大窗口代理，与原「直接返回 val,mv」语义等价）。
+  - `get_zobrist_key`/`update_killer_moves`/`update_history` 由 `def` → `cpdef`（类型化参数）。
+  - Cython 约束踩坑（已修）：`cdef` 语句只允许在块顶部——NMP/TT-store 等嵌套块内的局部声明全部上移到函数头；块内 `except *` 函数返回 object 产生良性 noexcept 警告（仅 MemoryError 级异常路径，忽略）。
+- **语义等价性论证**（分数 double 化的边界）：Python int ↔ double 在 2^53 内精确互转、IEEE 运算位一致，MATE 量级 ~1e5 远低于 2^53 ⇒ 搜索树不变。唯一表面差异：TT `value_is_int` 标志——int 值条目现在以 float 存取，probe 返回 `float(v)` 而非 `int(v)`，数值相等（门禁/树中性判定均用 `==`）。
+- **编译/固化**：`build_s2.bat mini_chess_cy_s2_r2`；pyd sha8=6743024c，固化副本 `.gated6743024c`，provenance `data/_s2_provenance_r2.json`（pyx aabe2994 / c 290081d8）。
+- **正确性**：`_s2_gate.py --only mini_chess_cy_s2_r2 --m3` 七段 PASS/GO（nodes_diffs=2 仍 D10 签名）；`_s2_tree_neutral.py --base mini_chess_cy_s2_r1 --cand mini_chess_cy_s2_r2` **6/6 EQ（value+nodes 全等）**。
+- **速度（同体实测、不相乘）**：`_s2_pair_r2.py` 5 对/局面、GAP=1.0s、两遍独立复测（1 对节流已按纪律剔除）：P00 **1.0359/1.0374**、P02 **1.0687/1.0788**、P03 **1.0362/1.0584**（三位置两遍一致正），稳健 ~**+4-8%**。累计（srcopt→r1→r2）同体外推 ~**+15-20%**。
+- **诚实保留**：+4-8% 低于 R1 的 +10-12%，说明 R1 消除的 list 装箱是比函数边界更大的热点；§7.8 剩余大头在叶子 `evaluate_board`（M2d 暂缓中）与 movegen。绝对水位仍 ~270-360k nps，500k 线缺口未闭合。
+- **状态**：候选正确、value-neutral、正收益。**已采纳为默认（2026-12-03，user 裁定 r1/r2 合并切换）**：`engine_pool.py` 的 `evalinc` 槽模块 srcopt→r2（id/菜单不变，r1 收益随 r2 一并落地），README 同步；未补对 CY 的同体配对，vs CY 5.4–6.3x 为 srcopt 配对（5.2–5.8x）× 同体 +15–20% 外推。§7.8 第三阶段（R3）已由 user 裁定续做，落地见 §7.11。历史产物保留在 `exp_bb/s2/`。
+
+### 7.11 R3：状态 C 结构化（2026-12-03，§7.8 第三阶段已落地）
+
+- **动机**：R2 之后状态主体已是 C 类型（P2/P3：`_cb`/`_RO/_CO`/`_BB`/king cache/`_mat_pst_score`/piece columns/TT/mvbufs），热路径剩余 Python 开销集中在三处：eval 叶子链（每叶子 ~10 次 `def` 跨界 + `_build_attack_masks` 4-tuple 分配）、`position_history.count(zobrist)`（每节点 O(n) Python list 扫描）、`time.time()`（每节点模块属性查找+调用）。
+- **改动**：新候选 `mini_chess_cy_s2_r3.pyx`（源 r2）。
+  1. **C 级 eval 叶子链**：新增 `cdef _eval_board_c` + 8 个 `cdef` 子核（`_eval_ks_c`/`_eval_center_c`/`_eval_threats_c`/`_eval_rooks_c`/`_eval_connrooks_c`/`_eval_passed_c`/`_eval_coord_c`/`_eval_pawn_c`，body 与公开方法 bitmask 路径逐字克隆）；攻击掩码直读 `_atk_red/_atk_black` C 数组（不分配 4-tuple）。公开 `evaluate_board` 退化为薄包装；**公开 8 个子项方法保留原 body**（外部 A/B 的 set 路径不受影响）。
+  2. **O(1) 重复计数**：新增 `cdef dict _pos_count`（make 前缀入 +1 / undo pop -1，`__init__` 与 `init_board` 重置点与 `position_history` 同步）；`_ab_search` 判重改 `_pos_count.get(key,0) >= 2`。公开 `position_history` 列表语义不变（`is_draw_by_repetition`/`get_long_check_loser` 仍读 list）。
+  3. **`_time` 缓存**：模块级 `from time import time as _time`，`_ab_search`/`_q_search`/`iterative_deepening_search` 时间检查改直接调用。
+  4. **去逐走分配**：make_move 的 `moving_piece.upper() == 'P'` → `moving_piece in ('P','p')`。
+  5. **删死调用**：`_q_search` 移除 R2 特意保留的未使用 `get_piece_values()`（无副作用、仅返回模块级 dict，每 q 节点省一次 def 跨界）——即 R2 备注中"后续单独候选再评估移除"的处置。
+- **语义等价性**：eval 核返回 double（Python int↔double 2^53 内精确、`==` 全等）；公开 `evaluate_board` 返回类型由 int 变 float（数值恒等）；重复判定 dict 镜像与 list.count 计数语义逐位一致（树中性 6/6 EQ 实证）。
+- **编译/固化**：`build_s2.bat mini_chess_cy_s2_r3`；pyd sha8=eba171fb，固化副本 `.gatedeba171fb`，provenance `data/_s2_provenance_r3.json`（pyx fc2d9437 / c 0c46fe80）。
+- **正确性**：`_s2_gate.py --only mini_chess_cy_s2_r3 --m3` 七段 PASS/GO（nodes_diffs=2 仍 D10 签名）；`_s2_tree_neutral.py --base mini_chess_cy_s2_r2 --cand mini_chess_cy_s2_r3` **6/6 EQ（value+nodes 全等）**。
+- **速度（同体实测、不相乘）**：`_s2_pair_r3.py` 5 对/局面、GAP=1.0s、两遍独立复测：P00 **1.0976/1.0871**（10 对**全无节流**，干净口径 ~+9%）、P02 1.2310/1.2369（首对无节流 1.1014/1.1408，后段热节流双方同态）、P03 1.1741/1.1718（热节流双方同态）。全部 30 对 value_eq+nodes_eq。
+- **诚实保留**：P02/P03 后段热节流（机器持续负载降频），干净无节流口径以 P00 为准（~+9%）；累计（srcopt→r1→r2→r3）同体外推 ~**+25-32%**；绝对水位 P00 ~290-300k nps（无节流），**500k 线仍未闭合**——剩余大头在 movegen（`_gen_legal_moves_buf` 每节点仍为最大单项）与 make/undo 的公开 Python 状态维护（move_history/check_history tuple、board list-of-lists，动它即破坏公开 API，需另行设计）。
+- **状态**：候选正确、value-neutral、正收益（干净口径 ~+9%）。**已采纳为默认（2026-12-04，user 裁定切换）**：`engine_pool.py` 的 `evalinc` 槽模块 r2→r3（id/菜单不变），README 同步。§7.8 三阶段（R1/R2/R3）至此全部落地并全部生效为默认。历史产物保留在 `exp_bb/s2/`。
+
+### 7.12 R4：movegen 合法性过滤 C 化 + check 测试 C 核（2026-12-04，§7.8 后续阶段）
+
+- **动机**：R3 收尾剖析显示 movegen 是热路径最大单项——`_gen_legal_moves_buf`/`_gen_capture_moves_buf` 的合法性过滤对每个敏感走法做一次 cpdef `make_move` + `is_in_check` + `undo_move` 三连（每走 ~0.68µs × 16-18 走），占 movegen 开销 ~100%；搜索核内每节点 check 测试（`gives_check`×2/`_q_search`/NMP/ID 根）也各走一次 cpdef 跨界。
+- **改动**：新候选 `mini_chess_cy_s2_r4.pyx`（源 r3）。
+  1. **`attacks_to` 拆核**：body 逐字克隆为 `cdef bint _attacks_to_c(self,int rr,int cc,bint want_red) except 2`；公开 `attacks_to` 退化为薄包装（参数转换后转调），对外语义不变。
+  2. **新增 `cdef bint _is_in_check_c(self,bint want_red) except 2`**：将位缓存 + `_attacks_to_c`，kr<0 返 False，与公开 `is_in_check` 语义逐字一致。
+  3. **合法性过滤 C 级 trial**：两个 `_gen_*_moves_buf` 的过滤循环改为对每个敏感走法做 C 级试走——只触碰 `_attacks_to_c` 实际读取的 4 类状态（`_cb`/`_RO/_CO`/将位缓存含被吃将的缓存置 -1），替代 make/check/undo 三连；**还原语义严格镜像 `undo_move`**（终点占位位仅当原终点为空即 `capc==0` 才清位，被吃子复原后保持 set）。
+  4. **每节点 check 测试切 C 核**：`_ab_search`（gives_check×2）/`_q_search`/NMP/`iterative_deepening_search` 根的 `is_in_check` → `_is_in_check_c`。公开 API 不变。
+- **首版 bug（已修，教训入册）**：trial 还原曾无条件清终点占位位——capture 走法复原被吃子后该位应保持 set，漏 set 使后续 trial 的 occupancy 查表（`_CD/_RD` 按占用掩码索引）读到错误攻击图 ⇒ PERFT 77 失配 + 同局面两次 gen 结果漂移（19→43，状态泄漏签名）。对照 `undo_move` 分支语义修正后全绿。
+- **正确性**：`_s2_gate.py --only mini_chess_cy_s2_r4 --m3` 七段 **PASS/GO**（PERFT mismatches=0 checks=59、SEARCH 6/6 value 全等 nodes_diffs=2 仍 D10 签名、QUIRK 1080+11、MOVE_ORDER 0/14、TT_PROBE 0；产物 data/_s2_gates_mini_chess_cy_s2_r4.json + tools/_s2_mini_chess_cy_s2_r4.out）；`_s2_tree_neutral.py --base r3 --cand r4` **6/6 EQ（value+nodes 全等）**（tools/_s2_tree_neutral_mini_chess_cy_s2_r4_vs_mini_chess_cy_s2_r3.out）。
+- **速度（同体实测、不相乘）**：`_s2_pair_r4.py` 5 对/局面、两遍独立复测（data/_s2_speed_r4_vs_r3_pair_run1/2.json）：P00 **1.8865/1.8918**（run1 5 对全无节流、run2 4/5 无节流，干净口径 ~+89%）、P02 1.6487/1.6891、P03 2.0362/2.0488（后段热节流、双方同态或 cand 侧）；全部 30 对 value_eq+nodes_eq。**P00 绝对水位 ~530-572k nps——500k nps 线已破**（r3 为 ~290-300k）。
+- **配套存档（user 任务 "2->1" 第 2 步）**：r3 vs CY 生产同体配对存档已落 data/_s2_speed_r3_pair.json（r3 eba171fb vs mini_chess_cy 0b51a514：P00 中位 7.24x、P02 7.66x、P03 6.71x，P00 干净口径 5 对全无节流）——r3 对 CY 累计 ~**7.2x（P00 d4）** 实测数字补齐。
+- **诚实保留**：P02/P03 部分配对热节流，干净口径以 P00 为准；trial 只覆盖 check 合法性（与 r3 的 make/check/undo 过滤等价，未引入新规则）；`make_move`/公开状态维护（move_history/check_history tuple、board list-of-lists）未动。
+- **状态**：候选正确、value-neutral、正收益（干净口径 ~+89%）。**已采纳为默认（2026-12-04，user 裁定切换）**：`engine_pool.py` evalinc 槽 r3→r4（id/菜单不变）、README 同步；`tools/_s2_ui_smoke.py` 全绿（new_game 三引擎 + py↔evalinc 迁移 board_eq/player_eq/key_eq/moves 40/40）。§7.8 系列（R1/R2/R3/R4）全部落地并生效为默认。provenance `data/_s2_provenance_r4.json`（pyd e25e0f5a / pyx 85b4a124 / c 375e66be，固化副本 .gatede25e0f5a 已验同 hash）。
+- **对 CY 同体实测存档（2026-12-04）**：`tools/_s2_bench.py --pyd ...r3... --pair --interval 1.0`（G0 九项 PASS、5 对/局面、零节流区间 15/18 对）：**中局 P00 7.238 / P02 7.662 / P03 6.710**（cand 绝对 273–386k nps）、**残局 E01 3.982 / E02 3.213（剔除 2 节流对）/ E03 3.922**；6/6 value_eq，P00/E03 nodes_eq=False 为 D10 TT 签名（继承非缺陷）。产物 `data/_s2_speed_r3_pair.json` + `tools/_s2_bench_r3_pair.out`。对外权威数字由外推 6.0–7.2x 改实测 **中局 6.7–7.7x / 残局 3.2–4.0x**（engine_pool note 与 README 已同步）。
+
+### 7.13 R5：搜索热路径 C 级 make/undo + killer/history C 数组 + code 索引 Zobrist（2026-12-04，§7.8 后续阶段）
+
+- **动机**：R4 之后 make/undo 仍是每节点 ×2 的 cpdef 跨界 + Python 对象操作（board list-of-lists、history tuple、str 查表、zobrist boxing）；killer/history 走公开 list/dict（每次排序与更新都跨 Python 边界）。
+- **改动**：新候选 `mini_chess_cy_s2_r5.pyx`（源 r4）。
+  1. **C 级 make/undo**：`cdef signed char _make_move_c(sr,sc,er,ec)` / `cdef void _undo_move_c(sr,sc,er,ec,cap)`，对全部搜索相关状态（`_cb`/`_BB`/`_RO`/`_CO`/将位缓存/`_mat_pst_score`/eval 簿记/`_zobrist_key`/`position_history`/`_pos_count`/`current_player`）与公开 `make_move(track_check=False)`/`undo_move` **逐位一致**；跳过 board list-of-lists、move/check/halfmove history tuple、last_move 与 is_in_check（搜索不读，公开 API 自行维护）。`_ab_search` 两分支与 `_q_search` 改用 C 对；`think()` 根循环保留公开版（其 make 后读 `self.current_player` 语义不变）。
+  2. **killer/history C 数组**：`_km[128]`（0=none，packed move 恒非 0）与 `_hist[65536]`（int64，与旧 dict 版 int 算术逐位一致）为搜索事实源；公开 `killer_moves`/`history_table` 降为兼容镜像（update 双写）；`_sort_moves_buf` 读 C 数组；`_reset_search_state_c` 清零 C 侧（`think()` 重置与 `init_board` 调用）。
+  3. **code 索引 Zobrist**：模块级 `_ZB[16][90]`（与 `init_zobrist_table` seed 42 逐值一致、只建一次），`_make_move_c` 增量用 code 索引——无 str dict 查表、无双重 boxing。
+- **首版 bug（已修，教训入册）**：`_hist` 初按 4096 槽（误设 packed move 4x4bit 上限 4095），实际棋盘 10x9、er/sc 可达 9/8，packed 上限 **34816**（r4 history 键实测 34436/5252 等）⇒ 守卫 `if move < 4096` 静默丢掉大部分走法 history ⇒ 排序漂移 ⇒ **门禁 E03 value 13.0 vs 15.0 分歧 + 6/6 位置 nodes 漂移**。扩为 65536 槽后全绿。
+- **差分诊断方法（本轮新增、留作 R6+ 模板）**：cdef 内部状态 Python 不可读 ⇒ 造 r4d 调试孪生（r4 源 + 同款 `def _fp()` 全内部状态指纹，另命名编译，**绝不重编已门禁模块**），逐随机走法 make 后比对指纹、undo 后归零比对，定位状态漂移。诊断后 r4d 已删。
+- **事故入册（流程）**：单行 Python 补丁 `io.open(p,'w').write(io.open(p).read()...)` 截断 r5.pyx 至 0 字节（外层 open('w') 先于内层 read 求值）；从 r4 恢复后全部改用 replace_in_file 重放。教训已入记忆。
+- **正确性**：`_s2_gate.py --only mini_chess_cy_s2_r5 --m3` 七段 **PASS/GO**（PERFT mismatches=0 checks=59、SEARCH 6/6 value 全等 nodes_diffs=2 仍 D10 签名、QUIRK 1080+11、MOVE_ORDER 0/14、TT_PROBE 0、SOURCE_SYNC pyx 7963fce1/pyd 8b6f0c4c；产物 data/_s2_gates_mini_chess_cy_s2_r5.json + tools/_s2_mini_chess_cy_s2_r5.out）；`_s2_tree_neutral.py --base r4 --cand r5` **6/6 EQ（value+nodes 全等）**（tools/_s2_tree_neutral_mini_chess_cy_s2_r5_vs_mini_chess_cy_s2_r4.out）。
+- **速度（同体实测、不相乘）**：`_s2_pair_r5.py` 5 对/局面、门禁后构建 8b6f0c4c 权威遍（data/_s2_speed_r5_vs_r4_pair_final.json）：P00 **1.3642**[1.2697,1.4258]（5 对全无节流）、P02 **1.2766**[1.2134,1.4407]、P03 **1.2376**[0.9460,1.7871]（1 节流对，无节路口径 1.3610）；15/15 对 value_eq+nodes_eq。**P00 绝对水位 ~615-714k nps、P03 峰值 ~1.09M nps（剔除节流对 ~963k）**。清冷路径调试方法前的构建存档两遍（run2/run3：P00 ~1.32x / P02 ~1.27x / P03 ~1.21x，量级一致、仅存档、非门禁构建不作权威）。
+- **状态**：候选正确、value-neutral、正收益（P00 干净口径 ~+36%）。**已采纳为默认（2026-12-04，user 裁定切换）**：`engine_pool.py` evalinc 槽 r4→r5（id/菜单不变）、README 同步；`tools/_s2_ui_smoke.py` 全绿（new_game 三引擎 + py↔evalinc 迁移 board_eq/player_eq/key_eq/moves 40/40，evalinc→py moves 44 key_eq）。§7.8 系列（R1/R2/R3/R4/R5）全部落地并生效为默认。provenance `data/_s2_provenance_r5.json`（pyd 8b6f0c4c / pyx 7963fce1 / c 58441dd4，固化副本 .gated8b6f0c4c 已验同 hash）。

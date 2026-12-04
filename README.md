@@ -48,7 +48,7 @@ The browser menu (right panel) offers three engines, from slowest to fastest:
 |---|---|---|
 | Python 参考版 | `py` | Pure-Python truth source; slowest, for semantics/reference |
 | Cython 生产版 | `cy` | Original compiled production build (~50–67k nps midgame) |
-| S2 合并加速版（最快） | `evalinc` | All S2 speedups merged: bitmask attack map, capture-only quiescence, incremental eval, zero-allocation movegen, search-layer micro-opts (srcopt) (~5.2–5.8x CY) |
+| S2 合并加速版（最快） | `evalinc` | All S2 speedups merged: bitmask attack map, capture-only quiescence, incremental eval, zero-allocation movegen, search-layer micro-opts (srcopt), per-ply move buffers (R1), C-level search core (R2), C-level eval/repetition core (R3), C-level legality filter + check-test cores (R4), C-level make/undo on search hot path + C killer/history arrays + code-indexed Zobrist (R5) (measured ~615–714k nps P00; ~7.2x CY middlegame same-body pairs) |
 
 Historical S2 checkpoints (m2bc / bmatk / caponly / evalinc-before-merge / evalmerged / fastgen)
 remain under `exp_bb/s2/` as gated provenance but are no longer shown in the menu.
