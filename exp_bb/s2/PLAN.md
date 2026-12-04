@@ -340,3 +340,18 @@ Workspace：e:/works/chess
 - **正确性**：`_s2_gate.py --only mini_chess_cy_s2_r5 --m3` 七段 **PASS/GO**（PERFT mismatches=0 checks=59、SEARCH 6/6 value 全等 nodes_diffs=2 仍 D10 签名、QUIRK 1080+11、MOVE_ORDER 0/14、TT_PROBE 0、SOURCE_SYNC pyx 7963fce1/pyd 8b6f0c4c；产物 data/_s2_gates_mini_chess_cy_s2_r5.json + tools/_s2_mini_chess_cy_s2_r5.out）；`_s2_tree_neutral.py --base r4 --cand r5` **6/6 EQ（value+nodes 全等）**（tools/_s2_tree_neutral_mini_chess_cy_s2_r5_vs_mini_chess_cy_s2_r4.out）。
 - **速度（同体实测、不相乘）**：`_s2_pair_r5.py` 5 对/局面、门禁后构建 8b6f0c4c 权威遍（data/_s2_speed_r5_vs_r4_pair_final.json）：P00 **1.3642**[1.2697,1.4258]（5 对全无节流）、P02 **1.2766**[1.2134,1.4407]、P03 **1.2376**[0.9460,1.7871]（1 节流对，无节路口径 1.3610）；15/15 对 value_eq+nodes_eq。**P00 绝对水位 ~615-714k nps、P03 峰值 ~1.09M nps（剔除节流对 ~963k）**。清冷路径调试方法前的构建存档两遍（run2/run3：P00 ~1.32x / P02 ~1.27x / P03 ~1.21x，量级一致、仅存档、非门禁构建不作权威）。
 - **状态**：候选正确、value-neutral、正收益（P00 干净口径 ~+36%）。**已采纳为默认（2026-12-04，user 裁定切换）**：`engine_pool.py` evalinc 槽 r4→r5（id/菜单不变）、README 同步；`tools/_s2_ui_smoke.py` 全绿（new_game 三引擎 + py↔evalinc 迁移 board_eq/player_eq/key_eq/moves 40/40，evalinc→py moves 44 key_eq）。§7.8 系列（R1/R2/R3/R4/R5）全部落地并生效为默认。provenance `data/_s2_provenance_r5.json`（pyd 8b6f0c4c / pyx 7963fce1 / c 58441dd4，固化副本 .gated8b6f0c4c 已验同 hash）。
+
+### 7.14 R6：C 级重复簿记（replication/draw table，2026-12-04，§7.8 后续阶段）
+
+- **动机**：R3 引入的 O(1) 重复计数 `_pos_count`（Python dict）在 `_ab_search` 每节点做 `dict.get(key,0)` 跨界，make/undo 每节点 ×2 做 `+1`/`pop -1`，仍是热路径 Python 边界。
+- **改动**：新候选 `mini_chess_cy_s2_r6.pyx`（源 r5）。
+  1. **C 级判重簿记**：新增开地址哈希表 + 墓碑 `_rk[16384]`/`_rc[16384]`/`_ru[16384]`（key/count/used）+ C 侧 key `_zkey_c` + position history C 数组 `_ph[8192]`/`_ph_len`。
+  2. **5 个 cdef 核**：`_rep_reset_c`（重置点与 init_board/recalc 同步）、`_rep_slot_c(k, for_insert)`（开地址探测 + 墓碑回收）、`_rep_inc_c`/`_rep_dec_c`（make/undo 增量）、`_rep_get_c`（查 count）。**count 语义与 R3 `_pos_count` 严格一致**（`>=2` 判和）。
+  3. **热路径切 C 侧**：`_ab_search` 判重 `_pos_count.get(key,0)>=2` → `_rep_get_c(self._zkey_c)>=2`；`_make_move_c`/`_undo_move_c` 加 `_rep_inc_c`/`_rep_dec_c`，不再跨 Python dict/list。
+  4. **公开路径平行双写**：`make_move`/`undo_move`/`recalc_zobrist`/`init_board` 同步 `_zkey_c` 与 C 簿记，两侧（公开 API / 搜索热路径）严格一致。
+- **首版 bug（已修，教训入册）**：`_rep_slot_c` 开地址探测在特定 key 碰撞/空表边界下命中未初始化槽，抛 0xC0000005（访问违规）；墓碑回收与探测终止条件未覆盖空表边界。修正后 PERFT/SEARCH 全绿。
+- **正确性**：`_s2_gate.py --only mini_chess_cy_s2_r6 --m3` 七段 **PASS/GO**（PERFT mismatches=0 checks=59 positions=14、SEARCH 6/6 value 全等 nodes_diffs=2 仍 D10 签名、QUIRK 1080+11、MOVE_ORDER 0/14、TT_PROBE 0；产物 data/_s2_gates_mini_chess_cy_s2_r6.json + tools/_s2_mini_chess_cy_s2_r6.out）。`_s2_pair_r6.py`（vs r5）三位置 **nodes_eq=True + value_eq=True**（P00 29517 / P02 15103 / P03 8769 全等）——tree-neutral 实证。
+- **速度（同体实测、不相乘）**：`_s2_pair_r6.py` 5 对/局面、GAP=1.0s：P00 median **1.0593**[1.0283,1.1164]（5 对全无节流）、P02 1.1106[1.0585,1.1483]、P03 1.1317[1.0269,1.2146]（P02/P03 后段热节流）；干净无节流口径以 P00 为准 **~+6%**，P00 绝对水位 ~770-806k nps。
+- **诚实保留**：P02/P03 部分热节流，干净口径以 P00 为准；C 簿记与公开 dict/list 双写，公开 API 不变（`is_draw_by_repetition` 等仍读 list）；未补 r6 对 CY 同体配对，vs CY 由 r5 实测（中局 6.7-7.7x）× 同体 +6% 外推（待同体实测补齐）。
+- **状态**：候选正确、value-neutral、tree-neutral、正收益（P00 干净口径 ~+6%）。**已采纳为默认（2026-12-04，user 裁定切换）**：`engine_pool.py` evalinc 槽 r5→r6（id/菜单不变）、`index.html` note 同步、`tools/_s2_ui_smoke.py` 全绿（new_game 三引擎 + py↔evalinc 迁移 board_eq/player_eq/key_eq/moves 40/40，evalinc→py key_eq）。§7.8 系列（R1-R6）全部落地并生效为默认。provenance：pyd 67b3dce5 / pyx 30156e5d。
+- **门禁环境注记（2026-12-04）**：本轮 `G0_NO_NEW_ROOT_PYD` 报 FAIL（`mini_chess_cy.cp312-win_amd64.pyd` mtime 新于 G0 基准），但 `G0_HASH` 显示其内容 hash 0b51a514 与基准一致 = 生产 pyd 未被污染，属 mtime 假阳性（不阻塞候选，候选七段独立 PASS/GO）。
