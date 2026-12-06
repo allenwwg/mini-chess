@@ -1,6 +1,7 @@
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 import engine_pool
+import copy
 import json
 import os
 import sys
@@ -45,24 +46,65 @@ if _start_engine not in engine_pool.ENGINE_IDS:
     _start_engine = 'evalinc'
 init_game(_start_engine)
 
+def _end_reason_for(chess):
+    """终局原因，优先级与 winner 一致：认输 > 长将(互长将判和 / 单方超限困毙判负)
+    > 将死/困毙 > 三番重复 > 自然限着。
+
+    天天象棋口径下，单方长将超限是"禁招"（强制变招）而非判负，仅当该方无合法
+    变招（困毙）才终局，故 perpetual_check 极少出现；未超限(ongoing)不判和/判负。
+    老引擎无 _longcheck_state 时回退到旧的 get_long_check_loser 判定。
+    """
+    if not chess.game_over:
+        return None
+    if chess.resigned_loser is not None:
+        return 'resign'
+    _st_fn = getattr(chess, '_longcheck_state', None)
+    st = _st_fn() if _st_fn is not None else None
+    if st == 'mutual':
+        return 'mutual_check'
+    if st in ('red', 'black'):
+        if chess.get_long_check_loser() is not None:
+            return 'perpetual_check'
+        return None  # 超限但有变招 → 非终局（禁招中）
+    if st == 'ongoing':
+        return None  # 长将进行中未超限，不判和
+    if chess.is_checkmate('red') or chess.is_checkmate('black'):
+        return 'checkmate'
+    if chess.get_long_check_loser() is not None:
+        return 'perpetual_check'
+    if chess.is_draw_by_repetition(3):
+        return 'repetition'
+    if chess.is_draw_by_60_moves():
+        return '60_moves'
+    return None
+
+
+def _snapshot_for(chess):
+    """某一局面的只读快照（复盘用）。deepcopy 棋盘以冻结状态，避免后续落子污染历史。"""
+    lm = chess.last_move
+    if lm is None:
+        last = None
+    else:
+        last = list(lm) if all(v is not None for v in lm) else None
+    return {
+        'board': copy.deepcopy(chess.board),
+        'current_player': chess.current_player,
+        'last_move': last,
+        'in_check': chess.is_in_check(chess.current_player),
+        'game_over': chess.game_over,
+        'winner': chess.winner,
+        'end_reason': _end_reason_for(chess),
+    }
+
+
 def board_to_json():
     """Convert board state to JSON format"""
-    end_reason = None
-    if game.game_over:
-        if game.get_long_check_loser() is not None:
-            end_reason = 'perpetual_check'
-        elif game.is_draw_by_repetition(3):
-            end_reason = 'repetition'
-        elif game.is_draw_by_60_moves():
-            end_reason = '60_moves'
-        else:
-            end_reason = 'checkmate'
     return {
         'board': game.board,
         'current_player': game.current_player,
         'game_over': game.game_over,
         'winner': game.winner,
-        'end_reason': end_reason,
+        'end_reason': _end_reason_for(game),
         'last_move': game.last_move,
         'move_history': game.move_history,
         'in_check': game.is_in_check(game.current_player),
@@ -176,6 +218,11 @@ def make_move():
 
     # Verify it's a legal move
     legal_moves = game.get_all_legal_moves()
+    # 天天象棋长将"禁招"：轮到走子的超限方，会回到已见循环的续将着法须拒绝。
+    # 仅当引擎实现了 _lc_filter（py/cy/r6 新口径）时生效，其余引擎回退原行为。
+    _lc = getattr(game, '_lc_filter', None)
+    if _lc is not None:
+        legal_moves = _lc(legal_moves)
     move = (start_row, start_col, end_row, end_col)
 
     if move not in legal_moves:
@@ -283,6 +330,61 @@ def update_settings():
         settings['use_endgame_book'] = game.use_endgame_book
 
     return jsonify({'success': True, 'settings': settings})
+
+@app.route('/api/takeback', methods=['POST'])
+def takeback():
+    """悔棋：撤销最近 count 步（默认 1）。每步 undo 一个半回合(ply)。
+
+    undo_move 内部会自己回退 board / current_player / last_move 及全部历史与
+    派生状态（zobrist / 增量评估 / check_history 等），三个引擎行为一致。
+    """
+    data = request.json or {}
+    try:
+        count = int(data.get('count', 1))
+    except (TypeError, ValueError):
+        count = 1
+    count = max(0, min(count, len(game.move_history)))
+    if count <= 0:
+        return jsonify({'success': False, 'error': 'No moves to undo',
+                        **board_to_json()}), 400
+    undone = 0
+    for _ in range(count):
+        last = game.move_history[-1]
+        game.undo_move(last[0], last[1], last[2], last[3], last[4])
+        undone += 1
+    return jsonify({'success': True, 'undone': undone, **board_to_json()})
+
+
+@app.route('/api/resign', methods=['POST'])
+def resign():
+    """认输：player（'red'/'black'）认输，对方判胜。"""
+    data = request.json or {}
+    player = data.get('player')
+    if player not in ('red', 'black'):
+        return jsonify({'success': False, 'error': 'invalid player'}), 400
+    game.resign(player)
+    return jsonify({'success': True, **board_to_json()})
+
+
+@app.route('/api/history', methods=['GET'])
+def get_history():
+    """复盘：重放整局，返回每个局面（index 0 = 初始）的只读快照 + 走法列表。
+
+    用当前引擎新建一个临时实例重放 move_history，不触碰对局中的真实 game 对象，
+    因此复盘查看完全不影响进行中的对局。
+    """
+    fresh = engine_pool.new_game(current_engine, game.search_depth, game.thinking_time)
+    snapshots = [_snapshot_for(fresh)]
+    for m in game.move_history:
+        fresh.make_move(m[0], m[1], m[2], m[3])
+        snapshots.append(_snapshot_for(fresh))
+    return jsonify({
+        'success': True,
+        'move_count': len(game.move_history),
+        'moves': [list(m) for m in game.move_history],
+        'snapshots': snapshots,
+    })
+
 
 if __name__ == '__main__':
     print("Starting Chinese Chess Server...")

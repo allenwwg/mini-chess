@@ -1098,6 +1098,7 @@ cdef class ChineseChess:
         self.current_player = 'red'  # 'red' 或 'black'
         self.move_history = []
         self.last_move = None  # 记录最后一次移动，用于高亮显示
+        self.resigned_loser = None  # 认输方（'red'/'black'）；None=未认输
 
         # AI设置
         self.ai_enabled = True
@@ -1114,6 +1115,14 @@ cdef class ChineseChess:
         # 时间预算开关: True=用满用户设定时间(仅按复杂度小幅调节)。
         # False=旧行为(开局x0.7、前10手x0.5 双重削减, 5秒只剩1.75秒), 供 A/B 对照。
         self.use_full_time_budget = True
+
+        # 软时间早停开关: True=完整搜完 soft_min_depth 层且 best move 与上一层相同后,
+        # 在软时间(自适应预算 * soft_time_factor)处提前返回, 不再把预算跑满;
+        # 硬时间(adaptive_time)仍是上限, 保证"时间准确"。False=旧行为(总是跑满预算)。
+        # 默认 False 以保 A/B 与冻结基准不变; UI 路径在 engine_pool.new_game 里置 True。
+        self.use_soft_time = False
+        self.soft_time_factor = 0.5   # 软时间 = 自适应预算 * 此系数
+        self.soft_min_depth = 2       # 至少完整搜完这么多层才允许早停
 
         # TT flag 修复开关: True=用函数入口的原始窗口判定 EXACT/LOWER/UPPER。
         # False=旧行为(用循环中被更新过的 alpha/beta 判定, 会把精确值误标为上界), 供 A/B。
@@ -1934,8 +1943,11 @@ cdef class ChineseChess:
 
     cpdef get_all_legal_moves(self, player=None):
         """公开 API：返回 (sr,sc,er,ec) 元组列表（顺序=内部打包生成序，逐位不变）。
-        A4: 内部热路径走 _legal_moves_packed 打包编码，仅此边界解包回元组。"""
-        return [_mv2t(m) for m in self._legal_moves_packed(player)]
+        A4: 内部热路径走 _legal_moves_packed 打包编码，仅此边界解包回元组。
+        不含长将"禁招"过滤——与 py/cy 口径一致，禁招在决策点（AI 根 /
+        make_human_move）单独施加，避免污染 perft/调试用的原始合法走法。"""
+        packed = self._legal_moves_packed(player)
+        return [_mv2t(m) for m in packed]
 
     cpdef attacks_to(self, row, col, player):
         """R4: 公开薄包装 → cdef 类型化核 _attacks_to_c（body 逐字一致）。"""
@@ -2771,7 +2783,7 @@ cdef class ChineseChess:
         self.killer_moves = [[None, None] for _ in range(self.max_ply)]
         self.history_table = {k: self._hist[k] for k in self.history_table}
 
-        moves = self._legal_moves_packed()
+        moves = self._lc_filter_packed(self._legal_moves_packed())
         if not moves:
             self._effective_time_limit = None
             return None
@@ -2783,6 +2795,10 @@ cdef class ChineseChess:
         moves = self.order_moves(moves, 0)
 
         is_red = (self.current_player == 'red')
+        # 软时间早停状态: 记录上一层 best move 以判定"稳定", 软时间=预算*系数
+        _prev_best_move = None
+        _soft_stopped = False
+        _soft_time = (adaptive_time * self.soft_time_factor) if self.use_soft_time else 0.0
         for depth in range(1, self.search_depth + 1):
             # #2 根着法跨层复用：上一层 best_move 置于首位。根窗口每层重排，
             # 上一层的 PV 首要候选优先搜索可改善 PVS/LMR 的裁剪效率。
@@ -2829,6 +2845,14 @@ cdef class ChineseChess:
                     # 时间检查 - 使用自适应时间（stop_requested 供 UCI stop 中断）
                     if self.stop_requested or _time() - start_time > adaptive_time:
                         self._effective_time_limit = None
+                        # 中途超时：回传"实际完成"的深度（上一层 depth-1）
+                        _st = _time() - start_time
+                        self.last_search_stats = {
+                            'source': 'search_timeout', 'time': round(_st, 2),
+                            'nodes': self.nodes_searched, 'depth': max(depth - 1, 0),
+                            'nps': int(self.nodes_searched / _st) if _st > 0 else 0,
+                            'score': best_value,
+                        }
                         return _mv2t(best_move or moves[0])
 
                     if (is_red and eval_score > current_best_value) or \
@@ -2867,11 +2891,22 @@ cdef class ChineseChess:
             if self.stop_requested or _time() - start_time > adaptive_time:
                 break
 
+            # 软时间早停: 已完整搜完 soft_min_depth 层、best move 与上一层相同、
+            # 且已用满软时间 => 提前返回。当前 depth 是"完整完成层", 结果安全;
+            # 硬时间(adaptive_time)仍是上限, 保证不会超过预算。
+            if (self.use_soft_time and depth >= self.soft_min_depth
+                    and _prev_best_move is not None and best_move == _prev_best_move
+                    and _time() - start_time > _soft_time):
+                _soft_stopped = True
+                break
+            _prev_best_move = best_move
+
         search_time = _time() - start_time
         nps = int(self.nodes_searched / search_time) if search_time > 0 else 0
         self.last_search_stats = {'source': 'search', 'time': round(search_time, 2),
                                   'nodes': self.nodes_searched, 'depth': depth,
-                                  'nps': nps, 'score': best_value}
+                                  'nps': nps, 'score': best_value,
+                                  'soft': _soft_stopped}
         print(f"AI思考时间: {search_time:.2f}秒")
         print(f"搜索深度: {depth}, 搜索节点: {self.nodes_searched}")
         print(f"评估分数: {best_value}")
@@ -4290,6 +4325,7 @@ cdef class ChineseChess:
 
     cpdef undo_move(self, start_row, start_col, end_row, end_col, captured_piece):
         """撤销走法"""
+        self.resigned_loser = None  # 悔棋撤销认输
         cdef int sr = start_row, sc = start_col, er = end_row, ec = end_col
         cdef int s0 = sr * 9 + sc, s1 = er * 9 + ec, ci
         cdef signed char mvv = self._cb[er][ec]
@@ -4364,10 +4400,13 @@ cdef class ChineseChess:
         else:
             self.last_move = None
 
+    def resign(self, player):
+        """认输：player（'red'/'black'）认输，对方判胜。终局；悔棋可撤销。"""
+        self.resigned_loser = player
+
     def is_game_over(self):
-        """检查游戏是否结束：将死 或 三次重复 或 自然限着。"""
-        return (self.is_checkmate('red') or self.is_checkmate('black')
-                or self.is_draw_by_repetition(3) or self.is_draw_by_60_moves())
+        """与 winner 口径一致（winner 非 None 即终局）。天天象棋：单方长将超限仅当困毙才终局。"""
+        return self.winner is not None
 
     def is_checkmate(self, player):
         """检查是否被将死"""
@@ -4381,15 +4420,27 @@ cdef class ChineseChess:
 
     @property
     def winner(self):
-        """胜负和：将死 > 长将判负 > 重复/自然限着和棋。"""
+        """胜负和：认输 > 长将(互长将判和 / 单方长将超限困毙判负) > 将死/困毙 > 重复/自然限着和棋。
+
+        天天象棋：单方长将超限是"禁招"（强制变招）而非直接判负，仅当该方无合法
+        变招（困毙）才判负；互长将判和；长将进行中(未超限)不判和、继续。
+        """
+        if self.resigned_loser is not None:
+            return 'black' if self.resigned_loser == 'red' else 'red'
+        st = self._longcheck_state()
+        if st == 'mutual':
+            return 'draw'  # 互长将 → 判和
+        if st in ('red', 'black'):
+            if self.current_player == st \
+                    and len(self._lc_filter(self.get_all_legal_moves(st), st)) == 0:
+                return 'black' if st == 'red' else 'red'  # 禁招无着可走 → 困毙判负
+            return None
+        if st == 'ongoing':
+            return None  # 长将进行中未超限，继续（抑制重复判和）
         if self.is_checkmate('red'):
             return 'black'
         if self.is_checkmate('black'):
             return 'red'
-        # 长将方判负：重复周期内一方连续将军，则对方获胜
-        loser = self.get_long_check_loser()
-        if loser is not None:
-            return 'black' if loser == 'red' else 'red'
         if self.is_draw_by_repetition(3) or self.is_draw_by_60_moves():
             return 'draw'
         return None
@@ -4407,29 +4458,123 @@ cdef class ChineseChess:
         """自然限着判和：连续 natural_limit_plies 半回合无吃子且无兵/卒前进。"""
         return self.halfmove_clock >= self.natural_limit_plies
 
-    def get_long_check_loser(self):
-        """长将判负：在重复周期内若某一方每步都将军对方，返回该方（负方）；否则 None。
+    def _longcheck_state(self):
+        """天天象棋长将判定（替代旧"长将判负"，对齐天天象棋棋规）。
 
-        position_history 记录走子前的局面，check_history[i] 对应第 i 步的
-        (走子方, 是否将军)。当前局面重复出现时，取最近两次出现的下标区间为
-        一个循环周期，检查该周期内某方是否步步将军（长将）。
+        返回：
+        - None         未构成长将（任一方在重复区域内并非"步步将军"）
+        - 'ongoing'    单方长将进行中、将军次数未超上限（继续，不判和/不判负）
+        - 'mutual'     双方互长将 → 判和
+        - 'red'/'black'  该方单方长将且将军次数超上限 → 禁招（强制变招）
+
+        规则：长将该方在重复区域内每一步都将军对方；上限按将军子力数
+        （一子 6 / 两子 12 / 三子及以上 18 回合）。将军过程中出现吃子会改变
+        局面、打破重复，计数随之归零（由重复检测隐式处理，无需显式重置）。
         """
         if len(self.position_history) < 4 or len(self.check_history) < 4:
             return None
         current = self.get_zobrist_key()
-        # 当前局面在“走子前”历史里出现的位置（重复周期起点）
         positions = [i for i, k in enumerate(self.position_history) if k == current]
-        if not positions:
+        if len(positions) < 2:
             return None
-        start = positions[-1]  # 最近一次出现 = 本周期起点
-        cycle = self.check_history[start:]
-        if len(cycle) < 4:  # 周期太短不足以构成连续将军
+        first_idx = positions[0]
+        if len(self.check_history) - first_idx < 2:
             return None
-        for side in ('red', 'black'):
-            side_gaves = [gave for mover, gave in cycle if mover == side]
-            # 该方在本周期至少有 2 步，且每步都在将军
-            if len(side_gaves) >= 2 and all(side_gaves):
-                return side
+
+        def _info(side):
+            idxs = [i for i in range(first_idx, len(self.check_history))
+                    if self.check_history[i][0] == side]
+            if len(idxs) < 2:
+                return False, 0
+            if not all(self.check_history[i][1] for i in idxs):
+                return False, 0  # 并非每步都将军 → 非长将
+            return True, len(idxs)
+
+        red_perp, red_n = _info('red')
+        blk_perp, blk_n = _info('black')
+        if red_perp and blk_perp:
+            return 'mutual'  # 互长将 → 判和
+        if red_perp and not blk_perp:
+            limit = 6 * min(self._count_checking_pieces('red', first_idx), 3)
+            return 'red' if red_n > limit else 'ongoing'
+        if blk_perp and not red_perp:
+            limit = 6 * min(self._count_checking_pieces('black', first_idx), 3)
+            return 'black' if blk_n > limit else 'ongoing'
+        return None
+
+    def _count_checking_pieces(self, side, first_idx):
+        """统计该方长将动用的不同子力数。用连通分量把"振荡往返的同一子"计 1。"""
+        nodes = {}
+        moves = []
+        for i in range(first_idx, len(self.check_history)):
+            if self.check_history[i][0] == side and self.check_history[i][1]:
+                s = (self.move_history[i][0], self.move_history[i][1])
+                e = (self.move_history[i][2], self.move_history[i][3])
+                moves.append((s, e))
+                nodes.setdefault(s, s)
+                nodes.setdefault(e, e)
+
+        def find(x):
+            while nodes[x] != x:
+                nodes[x] = nodes[nodes[x]]
+                x = nodes[x]
+            return x
+        for s, e in moves:
+            rs, re_ = find(s), find(e)
+            if rs != re_:
+                nodes[re_] = rs
+        return len({find(s) for s, e in moves})
+
+    def _lc_filter(self, moves, player=None):
+        """天天象棋"禁招"：剔除会回到当前长将循环已见局面的续将着法（tuple 版）。"""
+        if player is None:
+            player = self.current_player
+        if player != self.current_player or self._longcheck_state() != player:
+            return moves
+        current = self.get_zobrist_key()
+        positions = [i for i, k in enumerate(self.position_history) if k == current]
+        first_idx = positions[0]
+        cycle_keys = set(self.position_history[first_idx:])
+        cycle_keys.add(current)
+        kept = []
+        for mv in moves:
+            cap = self.make_move(mv[0], mv[1], mv[2], mv[3], track_check=False)
+            k = self.get_zobrist_key()
+            self.undo_move(mv[0], mv[1], mv[2], mv[3], cap)
+            if k not in cycle_keys:
+                kept.append(mv)
+        return kept
+
+    def _lc_filter_packed(self, moves):
+        """天天象棋"禁招"：打包 int 版（供 AI 根走法 _legal_moves_packed 用）。"""
+        if self._longcheck_state() != self.current_player:
+            return moves
+        current = self.get_zobrist_key()
+        positions = [i for i, k in enumerate(self.position_history) if k == current]
+        first_idx = positions[0]
+        cycle_keys = set(self.position_history[first_idx:])
+        cycle_keys.add(current)
+        kept = []
+        for m in moves:
+            sr, sc, er, ec = _mv2t(m)
+            cap = self.make_move(sr, sc, er, ec, track_check=False)
+            k = self.get_zobrist_key()
+            self.undo_move(sr, sc, er, ec, cap)
+            if k not in cycle_keys:
+                kept.append(m)
+        return kept
+
+    def get_long_check_loser(self):
+        """（兼容旧接口）长将导致的判负方。
+
+        天天象棋口径下方长将不再直接判负，而是"禁招"（强制变招）；仅当该方无
+        合法变招（困毙）时才判负，故多数情况返回 None；互长将（判和）也返回
+        None（和棋由 winner 处理）。
+        """
+        st = self._longcheck_state()
+        if st in ('red', 'black') and self.current_player == st \
+                and len(self._lc_filter(self.get_all_legal_moves(st), st)) == 0:
+            return st
         return None
 
     def handle_command(self, command):
@@ -4546,8 +4691,8 @@ cdef class ChineseChess:
 
     def make_human_move(self, start_row, start_col, end_row, end_col):
         """执行人类玩家的走法"""
-        # 验证走法合法性
-        moves = self.get_all_legal_moves()
+        # 验证走法合法性 + 天天象棋长将"禁招"（仅对轮到走子的超限方生效）
+        moves = self._lc_filter(self.get_all_legal_moves())
         if (start_row, start_col, end_row, end_col) in moves:
             self.make_move(start_row, start_col, end_row, end_col)
             return True

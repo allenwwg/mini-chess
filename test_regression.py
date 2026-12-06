@@ -146,40 +146,80 @@ def test_60_move_rule():
 
 
 def test_long_check():
-    print('\n--- 长将判负 ---')
-    # 先用真实走子产生三次重复（保证 position_history 里的 key 与当前局面一致）
-    g = blank(); g.board[4][0] = 'R'; g.current_player = 'red'
+    print('\n--- 长将（天天象棋口径：单方=禁招/超限困毙判负，互=判和，未超限=继续）---')
+
+    def real_perp(cycles):
+        """真实长将：红车(0,3)沿黑将所在列照将，黑将在(9,4)/(9,3)间挪动。
+        make_move 自然记录将军=True（红车每步照将、黑将应将不照将）。"""
+        g = ChineseChess()
+        g.board = [['.' for _ in range(9)] for _ in range(10)]
+        g.board[0][0] = 'K'
+        g.board[0][3] = 'R'
+        g.board[9][4] = 'k'
+        g.use_opening_book = False
+        g.use_cache = False
+        g.thinking_time = 60.0
+        g.recalc_zobrist()
+        cycle = [(0, 3, 0, 4), (9, 4, 9, 3), (0, 4, 0, 3), (9, 3, 9, 4)]
+        for _ in range(cycles):
+            for mv in cycle:
+                g.make_move(*mv)
+        return g
+
+    # 0) 集成：真实走子时 check_history 正确记录“将军”
+    g0 = real_perp(1)
+    check('真实走子记录将军=True/False',
+          g0.check_history == [('red', True), ('black', False),
+                               ('red', True), ('black', False)], g0.check_history)
+
+    # 1) 单方长将、将军次数未超上限（2 循环=红 4 次，1 子 limit=6）
+    #    → ongoing：不判负、不判和（即使重复已 3 次，也抑制重复判和）
+    g = real_perp(2)
+    check('未超限 state=ongoing', g._longcheck_state() == 'ongoing', g._longcheck_state())
+    check('未超限 winner=None', g.winner is None, g.winner)
+    check('未超限 game_over=False', g.game_over is False, g.game_over)
+    check('未超限虽三次重复仍不判和', g.is_draw_by_repetition() is True
+          and g.winner is None)
+    full = [tuple(m) for m in g.get_all_legal_moves()]
+    filt = [tuple(m) for m in g._lc_filter(g.get_all_legal_moves())]
+    check('未超限 禁招 no-op（不滤子）', filt == full, (len(full), len(filt)))
+
+    # 2) 单方长将、超限（10 循环=红 20 次 > 6）且有变招 → 禁招：
+    #    不判负，且会回到已见循环的续将着法被过滤，仍有可走（变招）着法
+    g = real_perp(10)
+    check('超限 state=red', g._longcheck_state() == 'red', g._longcheck_state())
+    check('超限可变招 winner=None', g.winner is None, g.winner)
+    check('超限可变招 game_over=False', g.game_over is False, g.game_over)
+    full = [tuple(m) for m in g.get_all_legal_moves()]
+    filt = [tuple(m) for m in g._lc_filter(g.get_all_legal_moves())]
+    removed = sorted(set(full) - set(filt))
+    check('超限 续将着法被过滤', removed == [(0, 3, 0, 4)], removed)
+    check('超限 过滤后仍有变招', len(filt) >= 1 and len(filt) < len(full),
+          (len(full), len(filt)))
+    check('兼容接口 get_long_check_loser 有变招时=None',
+          g.get_long_check_loser() is None, g.get_long_check_loser())
+
+    # 3) 互长将（双方都步步将军）→ 判和，不判某方负
+    g = real_perp(3)
+    g.check_history = [('red', True), ('black', True)] * 6
+    check('互长将 state=mutual', g._longcheck_state() == 'mutual', g._longcheck_state())
+    check('互长将 winner=draw', g.winner == 'draw', g.winner)
+    check('互长将 game_over=True', g.game_over is True)
+    check('互长将 get_long_check_loser=None', g.get_long_check_loser() is None)
+
+    # 4) 无将军的普通重复 → 非长将（走重复判和通道）
+    g = blank(); g.board[4][0] = 'R'
     cycle = [(4, 0, 4, 1), (9, 5, 9, 4), (4, 1, 4, 0), (9, 4, 9, 5)]
     for _ in range(2):
         for mv in cycle:
             g.make_move(*mv)
-    check('长将测试局面已三次重复', g.is_draw_by_repetition() is True)
-    # 覆盖 check_history 为长将模式：红方每步将军、黑方应将，重复两轮
-    g.check_history = [
-        ('red', True), ('black', False), ('red', True), ('black', False),
-        ('red', True), ('black', False), ('red', True), ('black', False),
-    ]
-    loser = g.get_long_check_loser()
-    check('连续将军方被判长将负', loser == 'red', loser)
-    check('长将时 winner 为对方胜', g.winner == 'black', g.winner)
-    # 双方都未将军的普通重复 -> 和棋，非长将
-    g.check_history = [('red', False), ('black', False)] * 4
-    check('无将军的重复不判长将', g.get_long_check_loser() is None)
-    # 搜索层占位 None 不得误判为将军
-    g.check_history = [('red', None), ('black', None)] * 4
-    check('占位 None 不误判长将', g.get_long_check_loser() is None)
+    check('无将军重复 state=None', g._longcheck_state() is None, g._longcheck_state())
+    check('无将军重复 winner=draw', g.winner == 'draw', g.winner)
 
-    # 集成：真实走子时 check_history 正确记录“将军”
-    g2 = blank(); g2.board[4][0] = 'R'; g2.board[9][4] = 'k'
-    g2.board[4][4] = 'r'; g2.current_player = 'red'  # 红车(4,0) 可纵向照将黑将(9,4)?
-    g2.board = [['.' for _ in range(9)] for _ in range(10)]
-    g2.board[0][3] = 'K'; g2.board[9][4] = 'k'; g2.board[5][4] = 'R'
-    g2.current_player = 'red'
-    g2.make_move(5, 4, 8, 4)  # 红车到 (8,4) 将军黑将 (9,4)
-    check('真实走子记录将军=True', len(g2.check_history) == 1
-          and g2.check_history[-1] == ('red', True), g2.check_history)
-    g2.undo_move(5, 4, 8, 4, '.')
-    check('撤销后将军历史回退', len(g2.check_history) == 0)
+    # 5) 搜索层占位 None 不得误判为将军
+    g = real_perp(2)
+    g.check_history = [('red', None), ('black', None)] * 4
+    check('占位 None 不误判长将', g._longcheck_state() is None, g._longcheck_state())
 
 
 def test_delta_pruning():

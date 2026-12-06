@@ -7,6 +7,9 @@
     <style>
         :root {
             color-scheme: light;
+            /* 棋盘格子按视口高度自适应：625px 小窗约 46px、1080p 封顶 54px。
+               旧版按屏宽单调放大（1280→54 / 1536→58）反而让大屏更容易超出一屏。 */
+            --cell: clamp(40px, calc((100vh - 150px) / 10), 54px);
         }
 
         * {
@@ -24,23 +27,25 @@
             /* 顶部对齐：若用 center，走子历史增长导致内容变高时，整个页面会随居中
                重新计算而上移（"向上飘"）。改为 flex-start 固定顶部。 */
             align-items: flex-start;
-            padding: 20px;
+            padding: 12px;
         }
 
         .container {
             display: flex;
-            gap: 30px;
-            max-width: 1400px;
+            gap: 14px;
+            max-width: 1320px;
             width: 100%;
             flex-wrap: wrap;
             justify-content: center;
+            /* 各列按自身内容高度排列，不再被最高的列拉伸出空白 */
+            align-items: flex-start;
         }
 
         .game-section {
             background: white;
-            border-radius: 20px;
-            padding: 30px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            border-radius: 14px;
+            padding: 16px;
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
         }
 
         .board-container {
@@ -48,10 +53,10 @@
         }
 
         .side-panel {
-            flex: 0 0 300px;
+            flex: 0 0 276px;
             display: flex;
             flex-direction: column;
-            gap: 20px;
+            gap: 12px;
         }
 
         /* 三列布局：左=状态/操作，中=棋盘，右=设置/历史（DOM 顺序为棋盘→左→右，用 order 调整） */
@@ -61,8 +66,16 @@
         h1 {
             text-align: center;
             color: #333;
-            margin-bottom: 20px;
-            font-size: 28px;
+            margin-bottom: 0;
+            font-size: 24px;
+        }
+
+        /* 标题独占整行并置顶，使下方棋盘与左右栏顶部对齐。
+           旧版标题只嵌在棋盘列内，会把棋盘压得比两侧栏低约 50px。 */
+        .page-title {
+            flex: 0 0 100%;
+            order: -2;
+            margin-bottom: 6px;
         }
 
         .board {
@@ -75,15 +88,15 @@
 
         .board-grid {
             display: grid;
-            grid-template-rows: repeat(10, 50px);
-            grid-template-columns: repeat(9, 50px);
+            grid-template-rows: repeat(10, var(--cell));
+            grid-template-columns: repeat(9, var(--cell));
             gap: 0;
             position: relative;
         }
 
         .cell {
-            width: 50px;
-            height: 50px;
+            width: var(--cell);
+            height: var(--cell);
             position: relative;
             cursor: pointer;
             display: flex;
@@ -153,13 +166,13 @@
         }
 
         .piece {
-            width: 44px;
-            height: 44px;
+            width: calc(var(--cell) * 0.88);
+            height: calc(var(--cell) * 0.88);
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 24px;
+            font-size: calc(var(--cell) * 0.48);
             font-weight: bold;
             cursor: pointer;
             transition: transform 0.2s, box-shadow 0.2s;
@@ -190,8 +203,8 @@
             position: absolute;
             top: 20px;
             left: 20px;
-            width: 450px;
-            height: 500px;
+            width: calc(var(--cell) * 9);
+            height: calc(var(--cell) * 10);
             pointer-events: none;
         }
 
@@ -210,14 +223,14 @@
 
         .status-panel {
             background: #f8f9fa;
-            padding: 20px;
-            border-radius: 10px;
-            margin-bottom: 20px;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 0;
         }
 
         .status-item {
-            margin-bottom: 12px;
-            font-size: 16px;
+            margin-bottom: 6px;
+            font-size: 14px;
         }
 
         .status-label {
@@ -239,41 +252,41 @@
             font-weight: bold;
         }
 
-        /* AI 搜索统计面板 */
+        /* AI 搜索统计面板：4 项压成一行 */
         .engine-stats {
-            margin-top: 12px;
-            padding-top: 12px;
+            margin-top: 8px;
+            padding-top: 8px;
             border-top: 1px dashed #ced4da;
         }
         .engine-stats h4 {
-            margin: 0 0 10px 0;
-            font-size: 14px;
+            margin: 0 0 6px 0;
+            font-size: 12px;
             color: #495057;
         }
         .stats-grid {
             display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 8px;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 4px;
         }
         .stat-box {
             background: #fff;
             border: 1px solid #dee2e6;
-            border-radius: 6px;
-            padding: 8px 10px;
+            border-radius: 5px;
+            padding: 4px 6px;
         }
         .stat-box .stat-label {
             display: block;
-            font-size: 11px;
+            font-size: 10px;
             color: #868e96;
         }
         .stat-box .stat-num {
             display: block;
-            font-size: 18px;
+            font-size: 14px;
             font-weight: bold;
             color: #212529;
         }
         .stat-box .stat-num small {
-            font-size: 11px;
+            font-size: 10px;
             font-weight: normal;
             color: #868e96;
         }
@@ -281,8 +294,8 @@
         /* 固定高度槽：将军/终局提示叠放，显隐用透明度，槽高恒定 -> 按钮不位移 */
         .status-banner-slot {
             position: relative;
-            height: 52px;
-            margin-top: 10px;
+            height: 32px;
+            margin-top: 6px;
         }
         .check-warning, .game-over {
             position: absolute;
@@ -313,15 +326,19 @@
             visibility: visible;
         }
 
+        /* 操作区两列网格：模式/执子并排，按钮每行两个，显著压缩纵向高度 */
         .controls {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
         }
+        .controls > .setting-item { margin-bottom: 0; }
+        .controls > button { width: 100%; }
+        #review-bar { grid-column: 1 / -1; }
 
         button {
-            padding: 12px 20px;
-            font-size: 16px;
+            padding: 8px 10px;
+            font-size: 13px;
             border: none;
             border-radius: 8px;
             cursor: pointer;
@@ -362,10 +379,28 @@
             background: linear-gradient(135deg, #4facfe, #00f2fe);
         }
 
+        .btn-warning {
+            background: linear-gradient(135deg, #f7971e, #ffd200);
+        }
+
+        .btn-secondary {
+            background: linear-gradient(135deg, #606c83, #3f4b5b);
+        }
+
+        /* 复盘导航条里的按钮更小一号 */
+        #review-bar button {
+            padding: 5px 9px;
+            font-size: 12px;
+        }
+        #review-bar .review-current {
+            font-weight: bold;
+            color: #667eea;
+        }
+
         .move-history {
             background: #f8f9fa;
-            padding: 15px;
-            border-radius: 10px;
+            padding: 12px;
+            border-radius: 8px;
             box-sizing: border-box;
         }
         .move-history summary {
@@ -398,18 +433,18 @@
         }
         /* 展开时列表固定高度，条数增减不抖动 */
         #move-history-list {
-            height: 300px;
-            margin-top: 12px;
+            height: 200px;
+            margin-top: 8px;
             overflow-y: auto;
             box-sizing: border-box;
         }
 
         .move-item {
-            padding: 8px;
-            margin-bottom: 5px;
+            padding: 6px;
+            margin-bottom: 4px;
             background: white;
             border-radius: 5px;
-            font-size: 14px;
+            font-size: 13px;
             border-left: 3px solid #667eea;
         }
         .move-item.red-move {
@@ -420,37 +455,57 @@
             border-left-color: #34495e;
             color: #2c3e50;
         }
+        .move-item.clickable {
+            cursor: pointer;
+        }
+        .move-item.clickable:hover {
+            background: #eef1ff;
+        }
+        .move-item.current {
+            background: #eef1ff;
+            box-shadow: 0 0 0 2px #667eea;
+        }
 
         .settings-panel {
             background: #f8f9fa;
-            padding: 15px;
-            border-radius: 10px;
+            padding: 12px;
+            border-radius: 8px;
         }
 
         .settings-panel h3 {
-            margin-bottom: 15px;
+            margin-bottom: 10px;
             color: #495057;
+            font-size: 16px;
         }
 
         .setting-item {
-            margin-bottom: 15px;
+            margin-bottom: 10px;
         }
 
         .setting-item label {
             display: block;
-            margin-bottom: 5px;
+            margin-bottom: 4px;
             font-weight: bold;
             color: #495057;
-            font-size: 14px;
+            font-size: 13px;
+        }
+
+        /* 含复选框的标签：flex 对齐，避免内联复选框把行盒撑成两倍高
+           （文字虽单行，却因复选框指标占两行高）。 */
+        .setting-item label.cb {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            line-height: 1.4;
         }
 
         .setting-item select,
-        .setting-item input {
+        .setting-item input:not([type="checkbox"]) {
             width: 100%;
-            padding: 8px;
+            padding: 6px;
             border: 1px solid #ced4da;
             border-radius: 5px;
-            font-size: 14px;
+            font-size: 13px;
         }
 
         .loading {
@@ -511,11 +566,17 @@
             to { transform: rotate(360deg); }
         }
 
+        /* 宽屏不再按屏宽放大 --cell：否则 1080p 以上棋盘被撑到 58px，
+           两端侧栏也跟着变高，整页必然超出一屏。统一交给顶部基于视口高度的 clamp。 */
+
+        /* 窄屏单列：标题→棋盘→左栏→右栏 */
         @media (max-width: 1024px) {
             .container {
                 flex-direction: column;
                 align-items: center;
             }
+
+            .page-title { order: -1; }
 
             .side-panel {
                 flex: 1;
@@ -523,18 +584,28 @@
                 max-width: 500px;
             }
 
-            /* 窄屏单列：棋盘在上，两侧栏依次在下 */
+            /* 棋盘紧随标题，两侧栏依次在下 */
             .left-panel, .right-panel { order: 0; }
+        }
+
+        /* 手机屏：格子按视口宽度自适应，保证 9 列棋盘+各级内边距不横向溢出。
+           86px = body(10*2)+棋盘卡(12*2)+棋盘框(20*2) 的固定横向开销（留 2px 余量）。
+           注意 .board 的 20px 内边距保持不变（棋盘线 top/left:20 依赖它）。 */
+        @media (max-width: 560px) {
+            body { padding: 10px; }
+            .board-container { padding: 12px; }
+            :root { --cell: calc((100vw - 86px) / 9); }
         }
     </style>
 </head>
 <body>
     <div class="container">
+        <h1 class="page-title">🎮 中国象棋 Chinese Chess</h1>
+
         <div class="game-section board-container">
-            <h1>🎮 中国象棋 Chinese Chess</h1>
             <div class="board">
                 <div class="board-lines">
-                    <svg id="board-svg"></svg>
+                    <svg id="board-svg" viewBox="0 0 450 500" preserveAspectRatio="xMidYMid meet"></svg>
                 </div>
                 <div class="board-grid" id="board-grid"></div>
                 <!-- AI 思考遮罩：绝对定位覆盖棋盘，不占文档流，显示/隐藏不会推动按钮 -->
@@ -550,12 +621,12 @@
             <div class="game-section">
                 <div class="status-panel">
                     <div class="status-item">
-                        <span class="status-label">当前回合 / Current:</span>
-                        <span class="status-value" id="current-player">红方 (Red)</span>
+                        <span class="status-label">当前回合：</span>
+                        <span class="status-value" id="current-player">红方</span>
                     </div>
                     <div class="status-item">
-                        <span class="status-label">游戏状态 / Status:</span>
-                        <span class="status-value" id="game-status">进行中 (In Progress)</span>
+                        <span class="status-label">游戏状态：</span>
+                        <span class="status-value" id="game-status">进行中</span>
                     </div>
                     <!-- 固定高度状态槽：将军/终局提示叠放其中，显隐不改变高度，
                          避免按钮位置跳动 -->
@@ -576,15 +647,33 @@
                 </div>
 
                 <div class="controls">
-                    <button class="btn-success" id="ai-move-btn" onclick="requestAIMove()">
-                        🤖 AI 走棋 (AI Move)
-                    </button>
-                    <button class="btn-info" id="autoplay-btn" onclick="toggleAutoPlay()">
-                        ▶️ 自动对弈 (Auto Play)
-                    </button>
-                    <button class="btn-primary" id="new-game-btn" onclick="newGame()">
-                        🔄 新游戏 (New Game)
-                    </button>
+                    <div class="setting-item">
+                        <label>对战模式 (Mode):</label>
+                        <select id="mode-select" onchange="onModeChange()">
+                            <option value="human" selected>🧑 人机对战 (Human vs AI)</option>
+                            <option value="auto">🤖 自动对弈 (AI vs AI)</option>
+                        </select>
+                    </div>
+                    <div class="setting-item">
+                        <label>我执 (Play As):</label>
+                        <select id="human-color" onchange="onHumanColorChange()">
+                            <option value="red" selected>红方 (先手)</option>
+                            <option value="black">黑方</option>
+                        </select>
+                    </div>
+                    <button class="btn-success" id="ai-move-btn" onclick="requestAIMove()">🤖 AI 走棋</button>
+                    <button class="btn-info" id="autoplay-btn" onclick="toggleAutoPlay()">▶️ 自动对弈</button>
+                    <button class="btn-primary" id="new-game-btn" onclick="newGame()">🔄 新游戏</button>
+                    <button class="btn-warning" id="takeback-btn" onclick="doTakeback()">↩️ 悔棋</button>
+                    <button class="btn-secondary" id="review-btn" onclick="toggleReview()">📖 复盘</button>
+                    <button class="btn-danger" id="resign-btn" onclick="doResign()">🏳️ 认输</button>
+                    <div id="review-bar" style="display:none;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">
+                        <button class="btn-info" onclick="reviewPrev()">‹ 上一步</button>
+                        <button class="btn-info" onclick="reviewNext()">下一步 ›</button>
+                        <button class="btn-secondary" onclick="reviewGoLatest()">⏭ 回到最新</button>
+                        <button class="btn-danger" onclick="exitReview()">✕ 退出复盘</button>
+                        <span id="review-pos" class="review-current"></span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -610,7 +699,8 @@
                     </select>
                 </div>
                 <div class="setting-item">
-                    <label><input type="checkbox" id="disable-books" onchange="updateSettings()"> 禁用开局库/残局库（强制搜索，便于看 nps）</label>
+                    <label class="cb"><input type="checkbox" id="disable-books" onchange="updateSettings()"> 禁用开局库 / 残局库</label>
+                    <div style="font-size:11px;color:#868e96;margin-top:4px;">强制引擎搜索，便于查看 nps</div>
                 </div>
                 <div class="setting-item">
                     <label>引擎 (Engine):</label>
@@ -641,6 +731,13 @@
         let countdownTimer = null;    // AI 思考倒计时定时器
         let autoPlayRunning = false;  // 自动对弈是否进行中
         let autoPlayToken = 0;        // 代次令牌，停止后旧循环不得再改状态/继续走棋
+        let playMode = 'human';       // 'human'=人机对战(默认) / 'auto'=自动对弈
+        let humanColor = 'red';       // 人机对战中人类执子
+        let aiAutoToken = 0;          // 人机自动应子代次令牌，新开局后旧请求不得再改状态
+        let reviewing = false;        // 是否处于复盘模式（查看历史局面，禁止落子）
+        let reviewIndex = 0;          // 复盘当前局面索引（0=初始局面，N=走完第 N 步）
+        let reviewSnapshots = [];     // 复盘快照数组（来自 /api/history，index 0=初始）
+        let reviewMoves = [];         // 复盘走法数组（与 gameState.move_history 一致）
 
         const pieceNames = {
             'K': '帅', 'A': '仕', 'B': '相', 'R': '车', 'H': '马', 'C': '炮', 'P': '兵',
@@ -760,12 +857,14 @@
         // Render board (incremental)
         function renderBoard() {
             if (!boardCellsBuilt) buildBoardCells();
+            // 复盘时渲染历史快照，否则渲染对局中的实时局面
+            const S = reviewing ? reviewSnapshots[reviewIndex] : gameState;
 
             // 只更新棋子：对比并复用已有 piece 节点，避免整体重建
             for (let row = 9; row >= 0; row--) {
                 for (let col = 0; col < 9; col++) {
                     const cell = findCell(row, col);
-                    const piece = gameState.board[row][col];
+                    const piece = S.board[row][col];
                     let pieceDiv = cell.querySelector('.piece');
                     if (piece === '.') {
                         if (pieceDiv) pieceDiv.remove();
@@ -792,20 +891,20 @@
                 p.classList.remove('just-landed'));
 
             // Highlight last move：起点淡虚线、落点发光环（按走子方着色），新落子弹跳动画
-            if (gameState.last_move) {
-                const [fromRow, fromCol, toRow, toCol] = gameState.last_move;
+            if (S.last_move) {
+                const [fromRow, fromCol, toRow, toCol] = S.last_move;
                 const fromCell = findCell(fromRow, fromCol);
                 const toCell = findCell(toRow, toCol);
                 // 落点棋子大小写判断走子方：大写=红(你)，小写=黑(AI)
-                const landedPiece = gameState.board[toRow][toCol];
+                const landedPiece = S.board[toRow][toCol];
                 const sideClass = (landedPiece !== '.' && landedPiece === landedPiece.toLowerCase())
                     ? 'last-black' : 'last-red';
                 if (fromCell) { fromCell.classList.add('last-move', 'from', sideClass); }
                 if (toCell) { toCell.classList.add('last-move', sideClass); }
 
-                // 仅当 last_move 变化（真正新落子）时播放一次动画
-                const key = gameState.last_move.join(',');
-                if (key !== lastAnimatedMove) {
+                // 仅当 last_move 变化（真正新落子）时播放一次动画；复盘翻阅不播动画
+                const key = S.last_move.join(',');
+                if (!reviewing && key !== lastAnimatedMove) {
                     const landedPiece = toCell && toCell.querySelector('.piece');
                     if (landedPiece) {
                         // 强制 reflow 让动画可重复触发
@@ -840,6 +939,7 @@
         // 棋子和格子都调用这里，stopPropagation 避免父子节点各触发一次。
         async function handleBoardClick(row, col, event) {
             if (event) event.stopPropagation();
+            if (reviewing) return;  // 复盘模式禁止落子
             if (!gameState || gameState.game_over) return;
 
             // 1) 若已选中棋子且点击的是合法落点 -> 走棋（含吃子），无论目标格有无棋子
@@ -961,6 +1061,11 @@
                     renderBoard();
                     updateStatus();
                     updateMoveHistory();
+                    // 人机对战：人类走完后，若轮到 AI 且未终局，自动应一步
+                    if (playMode === 'human' && !gameState.game_over &&
+                        gameState.current_player !== humanColor) {
+                        autoRespondAI();
+                    }
                 } else {
                     alert('非法走法! (Illegal move!)');
                 }
@@ -999,28 +1104,49 @@
             }
         }
 
-        // Request AI move
+        // 通用"显示 AI 思考中"的 loading/倒计时开关
+        function showAIThinking(on) {
+            document.getElementById('loading').classList.toggle('active', on);
+            const aiBtn = document.getElementById('ai-move-btn');
+            if (aiBtn) aiBtn.disabled = on;
+            if (on) startCountdown(); else stopCountdown();
+        }
+
+        // 人机对战：轮到 AI 时自动走一步（带 loading 反馈；令牌防旧请求覆盖新开局）
+        async function autoRespondAI() {
+            const token = ++aiAutoToken;
+            showAIThinking(true);
+            try {
+                const response = await fetch(`${API_BASE}/ai_move`, { method: 'POST' });
+                const data = await response.json();
+                if (data.success && token === aiAutoToken) {
+                    gameState = data;
+                    renderBoard();
+                    updateStatus();
+                    updateMoveHistory();
+                }
+            } catch (error) {
+                console.error('Auto respond AI failed:', error);
+            } finally {
+                if (token === aiAutoToken) showAIThinking(false);
+            }
+        }
+
+        // Request AI move（手动点"AI 走棋"）
         async function requestAIMove() {
             if (gameState.game_over) {
                 alert('游戏已结束! (Game is over!)');
                 return;
             }
-
-            const loadingDiv = document.getElementById('loading');
-            const aiBtn = document.getElementById('ai-move-btn');
-
-            loadingDiv.classList.add('active');
-            aiBtn.disabled = true;
-            startCountdown();
-
+            const token = ++aiAutoToken;
+            showAIThinking(true);
             try {
                 const response = await fetch(`${API_BASE}/ai_move`, {
                     method: 'POST'
                 });
-
                 const data = await response.json();
-
                 if (data.success) {
+                    if (token !== aiAutoToken) return; // 已被新开局/新请求取代
                     gameState = data;
                     renderBoard();
                     updateStatus();
@@ -1032,9 +1158,30 @@
                 console.error('Error requesting AI move:', error);
                 alert('AI请求失败');
             } finally {
-                stopCountdown();
-                loadingDiv.classList.remove('active');
-                aiBtn.disabled = false;
+                if (token === aiAutoToken) showAIThinking(false);
+            }
+        }
+
+        // 模式切换：人机 / 自动对弈
+        function onModeChange() {
+            playMode = document.getElementById('mode-select').value;
+            document.getElementById('autoplay-btn').disabled = (playMode === 'human');
+            const colorSel = document.getElementById('human-color');
+            if (colorSel) colorSel.disabled = (playMode !== 'human');
+            if (autoPlayRunning) { // 离开自动对弈模式时，停掉进行中的自动对弈
+                autoPlayRunning = false;
+                autoPlayToken += 1;
+                setAutoPlayUI(false);
+            }
+        }
+
+        // 执子切换：重新渲染；若开局即轮到 AI（人执黑）则先由 AI 走一步
+        function onHumanColorChange() {
+            humanColor = document.getElementById('human-color').value;
+            renderBoard();
+            if (playMode === 'human' && gameState && !gameState.game_over &&
+                gameState.current_player !== humanColor) {
+                autoRespondAI();
             }
         }
 
@@ -1044,12 +1191,12 @@
             const aiBtn = document.getElementById('ai-move-btn');
             const newBtn = document.getElementById('new-game-btn');
             if (running) {
-                btn.textContent = '⏹️ 停止对弈 (Stop)';
+                btn.textContent = '⏹️ 停止对弈';
                 btn.className = 'btn-danger';
                 aiBtn.disabled = true;   // 对弈中禁用单步走棋，避免并发请求
                 newBtn.disabled = true;
             } else {
-                btn.textContent = '▶️ 自动对弈 (Auto Play)';
+                btn.textContent = '▶️ 自动对弈';
                 btn.className = 'btn-info';
                 aiBtn.disabled = false;
                 newBtn.disabled = false;
@@ -1071,6 +1218,7 @@
         }
 
         async function toggleAutoPlay() {
+            if (playMode !== 'auto') return; // 自动对弈仅在 auto 模式可用
             if (autoPlayRunning) {
                 // 停止：令牌自增令旧循环失效
                 autoPlayRunning = false;
@@ -1116,13 +1264,185 @@
                     gameState = await response.json();
                     selectedPiece = null;
                     legalMoves = [];
+                    aiAutoToken++;        // 作废旧的自动应子请求，避免覆盖新开局
+                    // 新开局退出复盘并清空历史快照
+                    reviewing = false;
+                    reviewIndex = 0;
+                    reviewSnapshots = [];
+                    reviewMoves = [];
+                    const rbar = document.getElementById('review-bar');
+                    if (rbar) rbar.style.display = 'none';
+                    onModeChange();        // 恢复模式相关按钮状态（并停掉残留自动对弈）
                     renderBoard();
                     updateStatus();
                     updateMoveHistory();
+                    // 人类执黑时：新开局即轮到 AI(红)，先由 AI 走一步
+                    if (playMode === 'human' && humanColor === 'black' &&
+                        gameState && !gameState.game_over && gameState.current_player !== humanColor) {
+                        autoRespondAI();
+                    }
                 } catch (error) {
                     console.error('Error starting new game:', error);
                 }
             }
+        }
+
+        // ===== 悔棋 / 复盘 =====
+        // 悔棋：人机模式下退到"轮到人类"的位置（人类刚走完退 1 步；AI 已应子则退 2 步）。
+        async function doTakeback() {
+            if (!gameState) return;
+            let count = 1;
+            if (playMode === 'human') {
+                count = (gameState.current_player === humanColor) ? 2 : 1;
+            }
+            const wasReviewing = reviewing;
+            try {
+                const response = await fetch(`${API_BASE}/takeback`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ count })
+                });
+                const data = await response.json();
+                if (data.success) {
+                    gameState = data;
+                    aiAutoToken++;      // 作废可能挂起的 AI 应子请求
+                    if (wasReviewing) exitReview();
+                    selectedPiece = null;
+                    legalMoves = [];
+                    renderBoard();
+                    updateStatus();
+                    updateMoveHistory();
+                } else {
+                    alert('没有可撤销的走法 (No moves to undo)');
+                }
+            } catch (error) {
+                console.error('Error takeback:', error);
+            }
+        }
+
+        // 认输：认输方 = 我的颜色(humanColor)，对方判胜
+        async function doResign() {
+            if (!gameState || gameState.game_over) return;
+            const sideName = humanColor === 'red' ? '红方' : '黑方';
+            if (!confirm(`确认${sideName}认输？(Resign as ${sideName}?)`)) return;
+            try {
+                const response = await fetch(`${API_BASE}/resign`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ player: humanColor })
+                });
+                const data = await response.json();
+                if (data.success) {
+                    gameState = data;
+                    autoPlayToken++;          // 停止自动对弈
+                    autoPlayRunning = false;
+                    setAutoPlayUI(false);
+                    aiAutoToken++;            // 作废挂起的 AI 请求
+                    selectedPiece = null;
+                    legalMoves = [];
+                    renderBoard();
+                    updateStatus();
+                    updateMoveHistory();
+                } else {
+                    alert('认输失败 (Resign failed)');
+                }
+            } catch (error) {
+                console.error('Error resign:', error);
+            }
+        }
+
+        // 复盘开关
+        function toggleReview() {
+            if (reviewing) exitReview();
+            else enterReview();
+        }
+
+        async function enterReview() {
+            if (!gameState) return;
+            autoPlayToken++;            // 让正在跑的自动对弈循环自行退出
+            autoPlayRunning = false;
+            setAutoPlayUI(false);
+            aiAutoToken++;              // 作废旧 AI 请求
+            try {
+                const response = await fetch(`${API_BASE}/history`);
+                const data = await response.json();
+                if (!data.success) return;
+                reviewSnapshots = data.snapshots || [];
+                reviewMoves = data.moves || [];
+            } catch (error) {
+                console.error('Error loading history:', error);
+                alert('加载复盘数据失败 (Failed to load review data)');
+                return;
+            }
+            reviewing = true;
+            reviewIndex = reviewMoves.length;  // 默认停在最新局面
+            selectedPiece = null;
+            legalMoves = [];
+            const bar = document.getElementById('review-bar');
+            if (bar) bar.style.display = 'flex';
+            const btn = document.getElementById('review-btn');
+            if (btn) btn.textContent = '📖 复盘';
+            renderBoard();
+            updateStatus();
+            updateMoveHistory();
+        }
+
+        function exitReview() {
+            if (!reviewing) return;
+            reviewing = false;
+            reviewIndex = 0;
+            const bar = document.getElementById('review-bar');
+            if (bar) bar.style.display = 'none';
+            renderBoard();
+            updateStatus();
+            updateMoveHistory();
+        }
+
+        function reviewPrev() {
+            if (!reviewing) return;
+            if (reviewIndex > 0) { reviewIndex--; renderBoard(); updateStatus(); updateMoveHistory(); }
+        }
+
+        function reviewNext() {
+            if (!reviewing) return;
+            if (reviewIndex < reviewMoves.length) { reviewIndex++; renderBoard(); updateStatus(); updateMoveHistory(); }
+        }
+
+        function reviewGoLatest() {
+            if (!reviewing) return;
+            reviewIndex = reviewMoves.length;
+            renderBoard(); updateStatus(); updateMoveHistory();
+        }
+
+        // 点击走法列表某步 → 进入复盘并跳转到该步之后的局面（index 0 = 第 1 步）
+        async function jumpToMove(index) {
+            if (!reviewing) {
+                await enterReview();
+            }
+            if (reviewing) {
+                reviewIndex = index + 1;
+                renderBoard(); updateStatus(); updateMoveHistory();
+            }
+        }
+
+        // 复盘状态栏：显示当前查看到第几步、轮到谁
+        function updateReviewStatus() {
+            const playerSpan = document.getElementById('current-player');
+            const statusSpan = document.getElementById('game-status');
+            const posEl = document.getElementById('review-pos');
+            const total = reviewMoves.length;
+            if (playerSpan) {
+                const snap = reviewSnapshots[reviewIndex];
+                if (snap) {
+                    const isRed = snap.current_player === 'red';
+                    playerSpan.textContent = (isRed ? '红方' : '黑方') + ' 该走';
+                    playerSpan.className = 'status-value ' + (isRed ? 'red-player' : 'black-player');
+                }
+            }
+            if (statusSpan) statusSpan.textContent = '复盘';
+            if (posEl) posEl.textContent = reviewIndex === 0
+                ? '初始局面'
+                : `第 ${reviewIndex}/${total} 步`;
         }
 
         // Update status
@@ -1154,6 +1474,7 @@
         }
 
         function updateStatus() {
+            if (reviewing) { updateReviewStatus(); return; }
             updateEngineStats();
             const playerSpan = document.getElementById('current-player');
             const statusSpan = document.getElementById('game-status');
@@ -1168,29 +1489,37 @@
 
             // Update current player
             if (gameState.current_player === 'red') {
-                playerSpan.textContent = '红方 (Red)';
+                playerSpan.textContent = '红方';
                 playerSpan.className = 'status-value red-player';
             } else {
-                playerSpan.textContent = '黑方 (Black)';
+                playerSpan.textContent = '黑方';
                 playerSpan.className = 'status-value black-player';
             }
 
             // Update status
             if (gameState.game_over) {
-                statusSpan.textContent = '游戏结束 (Game Over)';
+                statusSpan.textContent = '游戏结束';
                 if (gameState.winner === 'draw') {
                     const why = gameState.end_reason === '60_moves' ? ' (自然限着)'
                               : gameState.end_reason === 'repetition' ? ' (三次重复)' : '';
                     gameOverMsg.textContent = `🤝 和棋 (Draw)${why}`;
                 } else {
                     const winner = gameState.winner === 'red' ? '红方' : '黑方';
-                    const why = gameState.end_reason === 'perpetual_check' ? '（长将判负）' : '';
+                    const loser = gameState.winner === 'red' ? '黑方' : '红方';
+                    let why;
+                    if (gameState.end_reason === 'resign') {
+                        why = `（${loser} 认输）`;
+                    } else if (gameState.end_reason === 'perpetual_check') {
+                        why = '（长将判负）';
+                    } else {
+                        why = '';
+                    }
                     gameOverMsg.textContent = `🏆 ${winner} 获胜!${why} (${gameState.winner.toUpperCase()} wins!)`;
                 }
                 gameOverMsg.classList.add('show');
                 checkWarning.classList.remove('show');
             } else {
-                statusSpan.textContent = '进行中 (In Progress)';
+                statusSpan.textContent = '进行中';
                 gameOverMsg.classList.remove('show');
 
                 if (gameState.in_check) {
@@ -1220,15 +1549,20 @@
                 moves.forEach((move, index) => {
                     const [fromRow, fromCol, toRow, toCol, captured] = move;
                     const moveDiv = document.createElement('div');
-                    moveDiv.className = 'move-item' + (index % 2 === 0 ? ' red-move' : ' black-move');
+                    moveDiv.className = 'move-item clickable' + (index % 2 === 0 ? ' red-move' : ' black-move');
                     const moveNum = Math.floor(index / 2) + 1;
                     const player = index % 2 === 0 ? '红' : '黑';
                     const capText = (captured && captured !== '.') ? ` 吃${pieceNames[captured] || captured}` : '';
                     moveDiv.textContent = `${moveNum}. ${player}: (${fromRow},${fromCol}) → (${toRow},${toCol})${capText}`;
+                    moveDiv.onclick = () => jumpToMove(index);  // 点击跳转到该步之后的局面（复盘）
                     historyList.appendChild(moveDiv);
                 });
                 historyList.dataset.count = String(moves.length);
             }
+
+            // 复盘时高亮"当前查看"的那一步（reviewIndex=k 对应第 k 步，列表下标 k-1）
+            const items = historyList.querySelectorAll('.move-item');
+            items.forEach((el, i) => el.classList.toggle('current', reviewing && i === reviewIndex - 1));
 
             historyList.scrollTop = historyList.scrollHeight;
         }
@@ -1255,8 +1589,11 @@
             }
         }
 
-        // Initialize on load
-        window.onload = initBoard;
+        // Initialize on load：仅渲染当前局面，不自动走子；按默认模式刷新按钮状态
+        window.onload = function () {
+            initBoard();
+            onModeChange();
+        };
     </script>
 </body>
 </html>

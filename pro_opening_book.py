@@ -14,6 +14,11 @@ import json
 import os
 import random
 
+# 开局选子用独立 OS 熵随机源：引擎每次新局会 random.seed(42) 重置全局 RNG，
+# 若开局库读全局 random，则每局开局都会命中同一套"伪随机"序列而显得固定。
+# SystemRandom 不受 seed() 影响，保证每局开局真正不同。
+_SRNG = random.SystemRandom()
+
 
 class ProOpeningBook:
     DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -91,7 +96,7 @@ class ProOpeningBook:
         if total <= 0:
             move, uci, weight = candidates[0]
             return move, f"{uci}(w={weight})"
-        r = random.randint(1, total)
+        r = _SRNG.randint(1, total)
         acc = 0
         for move, uci, weight in candidates:
             acc += weight

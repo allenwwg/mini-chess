@@ -65,6 +65,10 @@ def new_game(engine_id, search_depth=3, thinking_time=5.0):
     game = cls()
     game.search_depth = search_depth
     game.thinking_time = thinking_time
+    # 软时间早停: 支持该开关的引擎(r6 等)在 UI 里默认开启——够稳就提前返回,
+    # 硬时间仍兜底, 兼顾"回得快"与"时间准确"。引擎默认 False, 仅 UI 路径覆盖。
+    if hasattr(game, 'use_soft_time'):
+        game.use_soft_time = True
     return game
 
 
@@ -80,6 +84,7 @@ def migrate(src, dst):
         'position_history', 'check_history', 'halfmove_history', 'halfmove_clock',
         'ai_enabled', 'search_depth', 'thinking_time', 'use_cache',
         'use_opening_book', 'use_pro_book', 'use_endgame_book', 'display_mode',
+        'resigned_loser',
     )
     for name in fields:
         if hasattr(src, name):
