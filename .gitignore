@@ -38,6 +38,18 @@ Thumbs.db
 *.pyd.*
 build/
 
+# 独立 WASM 引擎（源码/构建脚本/运行时文件入库；工具链、npm 残留与诊断产物不入库）
+!wasm/*.c
+wasm/node_modules/
+wasm/tools/
+wasm/__pycache__/
+wasm/xq_r6core_probe.wasm
+wasm/*.out
+wasm/cmp_eval.json
+wasm/ref_divide.json
+wasm/*_result.json
+wasm/test_r6core.json
+
 # 基准运行清单 / 基线数据（同 data/，不入库）
 _bb_*.json
 
@@ -51,4 +63,3 @@ _ui_server.err
 _ui_server.out
 *.copy
 *.badcopy
-$null

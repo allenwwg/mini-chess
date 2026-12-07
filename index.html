@@ -265,7 +265,7 @@
         }
         .stats-grid {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(2, 1fr);
             gap: 4px;
         }
         .stat-box {
@@ -705,6 +705,8 @@
                 <div class="setting-item">
                     <label>引擎 (Engine):</label>
                     <select id="engine-select" onchange="switchEngine()">
+                        <option value="wasm">WASM C 引擎（v1 基线，浏览器本地）</option>
+                        <option value="wasm-r6">WASM R6 引擎（r6 移植，浏览器本地）</option>
                         <option value="py">Python 参考版（最慢，语义对照）</option>
                         <option value="cy">Cython 生产版（部署基线）</option>
                         <option value="evalinc" selected>S2 合并加速版（最快，R6 判重表，较 R5 +6-11%）</option>
@@ -720,6 +722,8 @@
         </div>
     </div>
 
+    <!-- 纯前端模式：用 ?wasm=1 打开时把 /api/* 请求转到本地 WASM 引擎 -->
+    <script src="wasm/wasm_api.js"></script>
     <script>
         const API_BASE = 'http://localhost:5000/api';
 
