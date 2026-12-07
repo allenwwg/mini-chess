@@ -1,9 +1,10 @@
-/* Drop-in /api/* shim: when the page is opened with ?wasm=1, all fetch() calls
- * from index.html are routed to the local Web Worker running xq.wasm.
- * No Flask backend required. Other URLs keep the native fetch behaviour.
+/* Drop-in /api/* shim: WASM mode is now the default. All fetch() calls
+ * from index.html are routed to the local Web Worker running xq.wasm/r6.
+ * Use ?wasm=0 to fall back to the Flask backend (server-side engine).
  */
 (function () {
-  if (!new URLSearchParams(location.search).has('wasm')) {
+  // WASM mode is default; ?wasm=0 falls back to Flask backend
+  if (new URLSearchParams(location.search).get('wasm') === '0') {
     // Flask mode: the server only knows py/cy/evalinc. Hide the browser-only
     // engine options so users cannot POST an unknown engine_id.
     var engineSelect = document.getElementById('engine-select');
@@ -11,6 +12,21 @@
       Array.prototype.slice.call(engineSelect.options).forEach(function (opt) {
         if (opt.value === 'wasm' || opt.value === 'wasm-r6') engineSelect.removeChild(opt);
       });
+      // Hide engines that cannot be imported on this host (e.g. Windows-only
+      // .pyd builds on Linux). Ask the server which ids are really available.
+      var apiBase = (location.protocol === 'file:'
+        || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+        ? 'http://localhost:5000/api'
+        : (location.pathname.replace(/\/$/, '') + '/api');
+      fetch(apiBase + '/engines').then(function (r) { return r.json(); })
+        .then(function (d) {
+          (d.engines || []).forEach(function (e) {
+            if (!e.available) {
+              var opt = engineSelect.querySelector('option[value="' + e.id + '"]');
+              if (opt) engineSelect.removeChild(opt);
+            }
+          });
+        }).catch(function () { /* server down: keep all options */ });
     }
     return;
   }

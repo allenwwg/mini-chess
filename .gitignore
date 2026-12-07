@@ -55,6 +55,7 @@ _bb_*.json
 
 # IDE / 工具数据
 .codebuddy/
+node_modules/
 
 # 临时残留（UI 日志、备份副本、误生成文件）
 _ui.err

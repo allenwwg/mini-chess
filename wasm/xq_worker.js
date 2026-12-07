@@ -10,7 +10,7 @@ const ENGINE_SPECS = {
 };
 
 const engines = new Map();
-let currentId = 'wasm';
+let currentId = 'wasm-r6';
 let initPromise = null;
 let currentSettings = {};
 
