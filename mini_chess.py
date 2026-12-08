@@ -41,6 +41,39 @@ except ImportError:
     CLASSIC_BOOK_AVAILABLE = False
     print("Warning: classic_book.py not found. Classic book disabled.")
 
+# 古谱路线库进程级单例（懒加载）。classic_book.json 达 50MB+，解析后占数百 MB；
+# 若每个对局都独立 new ClassicBook() 会迅速耗尽内存（线上曾被 OOM killer SIGKILL）。
+# 改为全进程共享一个实例、且首次真正使用时才加载：Web 服务默认 use_classic_book=False，
+# 单例不会创建，零内存开销；命令行 `book classic on` 时才触发加载。
+_CLASSIC_BOOK_SINGLETON = None
+_CLASSIC_BOOK_LOCK = threading.Lock()
+
+
+def _get_classic_book():
+    """返回进程级共享的 ClassicBook 实例（懒加载、线程安全）。"""
+    global _CLASSIC_BOOK_SINGLETON
+    if _CLASSIC_BOOK_SINGLETON is None:
+        with _CLASSIC_BOOK_LOCK:
+            if _CLASSIC_BOOK_SINGLETON is None:
+                _CLASSIC_BOOK_SINGLETON = ClassicBook()
+    return _CLASSIC_BOOK_SINGLETON
+
+
+# 职业开局库进程级单例：book_tree.json 加载后约 27MB，若每个对局各 new 一份，
+# 多会话下会成倍占用内存。开局库是只读共享数据，全进程复用同一实例即可。
+_PRO_BOOK_SINGLETON = None
+_PRO_BOOK_LOCK = threading.Lock()
+
+
+def _get_pro_book():
+    """返回进程级共享的 ProOpeningBook 实例（懒加载、线程安全）。"""
+    global _PRO_BOOK_SINGLETON
+    if _PRO_BOOK_SINGLETON is None:
+        with _PRO_BOOK_LOCK:
+            if _PRO_BOOK_SINGLETON is None:
+                _PRO_BOOK_SINGLETON = ProOpeningBook()
+    return _PRO_BOOK_SINGLETON
+
 # 残局库 (CDB 云库, searqu.com; 带本地缓存与超时降级)
 try:
     from endgame_book import EndgameBook
@@ -193,21 +226,18 @@ class ChineseChess:
             self.opening_book = None
             self.use_opening_book = False
 
-        # 职业开局库 (优先于手写库)
+        # 职业开局库 (优先于手写库)：复用进程级单例，避免每局重复加载 ~27MB
         if PRO_BOOK_AVAILABLE:
-            self.pro_book = ProOpeningBook()
+            self.pro_book = _get_pro_book()
             self.use_pro_book = self.pro_book.loaded
         else:
             self.pro_book = None
             self.use_pro_book = False
 
-        # 古谱路线库：默认关闭，避免古谱着法污染竞技对局
-        if CLASSIC_BOOK_AVAILABLE:
-            self.classic_book = ClassicBook()
-            self.use_classic_book = False
-        else:
-            self.classic_book = None
-            self.use_classic_book = False
+        # 古谱路线库：默认关闭，避免古谱着法污染竞技对局。
+        # 不在此 eager 加载（见文件头 _get_classic_book 注释），首次启用时懒加载单例。
+        self.classic_book = None
+        self.use_classic_book = False
 
         # 残局库 (子力 <= 阈值时查询 CDB)
         if EGTB_AVAILABLE:
@@ -1092,6 +1122,11 @@ class ChineseChess:
 
         try:
             # 0) 古谱路线库：仅用户显式开启时优先，按谱走棋（默认关闭）
+            if self.use_classic_book and self.classic_book is None and CLASSIC_BOOK_AVAILABLE:
+                try:
+                    self.classic_book = _get_classic_book()
+                except Exception:
+                    self.classic_book = None
             if self.use_classic_book and self.classic_book and self.classic_book.loaded:
                 legal = self.get_all_legal_moves()
                 move, info = self.classic_book.pick_book_move(self.move_history, legal)
@@ -2572,6 +2607,12 @@ AI控制:
             print(f"已切换路线库: {path} "
                   f"({self.classic_book.get_stats()['lines']} 条路线)")
             return
+        if not self.classic_book and CLASSIC_BOOK_AVAILABLE:
+            # 懒加载默认路线库（旧行为是 init 时 eager 加载，现改为按需）
+            try:
+                self.classic_book = _get_classic_book()
+            except Exception:
+                self.classic_book = None
         if not self.classic_book or not self.classic_book.loaded:
             print(f"古谱路线库为空或未加载: "
                   f"{getattr(self.classic_book, 'path', 'None')}")
