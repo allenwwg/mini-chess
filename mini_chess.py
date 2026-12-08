@@ -1,6 +1,7 @@
 import time
 import random
 import pickle
+import os
 import sys
 import re
 import unicodedata
@@ -31,6 +32,14 @@ try:
 except ImportError:
     PRO_BOOK_AVAILABLE = False
     print("Warning: pro_opening_book.py not found. Pro opening book disabled.")
+
+# 古谱/大师路线库 (默认关闭，需 `book classic on` 显式启用)
+try:
+    from classic_book import ClassicBook
+    CLASSIC_BOOK_AVAILABLE = True
+except ImportError:
+    CLASSIC_BOOK_AVAILABLE = False
+    print("Warning: classic_book.py not found. Classic book disabled.")
 
 # 残局库 (CDB 云库, searqu.com; 带本地缓存与超时降级)
 try:
@@ -191,6 +200,14 @@ class ChineseChess:
         else:
             self.pro_book = None
             self.use_pro_book = False
+
+        # 古谱路线库：默认关闭，避免古谱着法污染竞技对局
+        if CLASSIC_BOOK_AVAILABLE:
+            self.classic_book = ClassicBook()
+            self.use_classic_book = False
+        else:
+            self.classic_book = None
+            self.use_classic_book = False
 
         # 残局库 (子力 <= 阈值时查询 CDB)
         if EGTB_AVAILABLE:
@@ -1074,6 +1091,19 @@ class ChineseChess:
         """
 
         try:
+            # 0) 古谱路线库：仅用户显式开启时优先，按谱走棋（默认关闭）
+            if self.use_classic_book and self.classic_book and self.classic_book.loaded:
+                legal = self.get_all_legal_moves()
+                move, info = self.classic_book.pick_book_move(self.move_history, legal)
+                if move is None:
+                    # 自定义起始局面（残局/排局）：走法历史查不到时按棋盘位置查
+                    move, info = self.classic_book.pick_by_board(self.board, legal)
+                if move:
+                    self.last_search_stats = {'source': 'classic_book', 'time': 0.0,
+                                              'nodes': 0, 'depth': 0, 'nps': 0, 'info': info}
+                    print(f"[classic_book] 按谱走棋: {info}")
+                    return move
+
             # 1) 职业开局库优先 (51,101 局面, 最深 23 手; 只取合法着法)
             if self.use_pro_book and self.pro_book and len(self.move_history) < 24:
                 legal = self.get_all_legal_moves()
@@ -2374,7 +2404,9 @@ class ChineseChess:
                     print("置换表缓存已禁用")
 
         elif cmd == 'book':
-            if not OPENING_BOOK_AVAILABLE:
+            if len(parts) > 1 and parts[1] == 'classic':
+                self._handle_classic_book_cmd(parts[2:])
+            elif not OPENING_BOOK_AVAILABLE:
                 print("开局库不可用（opening_book.py未找到）")
             elif len(parts) > 1:
                 if parts[1] == 'on':
@@ -2510,6 +2542,11 @@ AI控制:
   cache on/off   - 开启/关闭置换表缓存
   book on/off    - 开启/关闭开局库
   book show      - 显示当前可用的开局库走法
+  book classic on/off - 开启/关闭古谱路线库（默认关闭）
+  book classic show   - 显示当前局面的古谱谱着
+  book classic stats  - 查看古谱路线库统计
+  book classic list   - 列出古谱路线
+  book classic load <文件> - 切换路线库（如 data/master_book.json）
 
 走法输入:
   <起始行> <起始列> <目标行> <目标列>
@@ -2519,6 +2556,62 @@ AI控制:
   help           - 显示此帮助信息
         """
         print(help_text)
+
+    def _handle_classic_book_cmd(self, parts):
+        """处理 `book classic on/off/show/stats/list`"""
+        if not CLASSIC_BOOK_AVAILABLE:
+            print("古谱路线库不可用（classic_book.py未找到）")
+            return
+        sub = parts[0].lower() if parts else ''
+        if sub == 'load':
+            if len(parts) < 2:
+                print("用法: book classic load <路线库.json>")
+                return
+            path = os.path.abspath(parts[1])
+            self.classic_book = ClassicBook(path=path)
+            print(f"已切换路线库: {path} "
+                  f"({self.classic_book.get_stats()['lines']} 条路线)")
+            return
+        if not self.classic_book or not self.classic_book.loaded:
+            print(f"古谱路线库为空或未加载: "
+                  f"{getattr(self.classic_book, 'path', 'None')}")
+            return
+        if sub == 'on':
+            self.use_classic_book = True
+            print("古谱路线库已启用（按谱走棋，可能影响棋力）")
+        elif sub == 'off':
+            self.use_classic_book = False
+            print("古谱路线库已关闭")
+        elif sub == 'show':
+            self.show_classic_book_moves()
+        elif sub == 'stats':
+            s = self.classic_book.get_stats()
+            state = '启用' if self.use_classic_book else '关闭'
+            print(f"古谱路线库: {s['lines']} 条路线 / {s['positions']} 个局面 / "
+                  f"最深 {s['max_ply']} 手 / 状态 {state}")
+            for src, n in s['sources'].items():
+                print(f"  {src}: {n} 条")
+        elif sub == 'list':
+            n = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 15
+            for line in self.classic_book.lines[:n]:
+                print(f"  {line.get('id')}  {line.get('source')}  "
+                      f"{line.get('name')}  ({len(line.get('moves', []))} 手)")
+        else:
+            print("用法: book classic on|off|show|stats|list|load <文件>")
+
+    def show_classic_book_moves(self):
+        """显示当前局面的古谱谱着（含按棋盘位置匹配的残局谱）"""
+        entries = self.classic_book.get_candidates(self.move_history)
+        if not entries:
+            entries = self.classic_book.get_candidates_by_board(self.board)
+        if not entries:
+            print("当前局面不在古谱路线库中")
+            return
+        entries.sort(key=lambda e: (-e['weight'], e['uci']))
+        shown = entries[:20]
+        print(f"\n古谱路线谱着（共 {len(entries)} 条，显示前 {len(shown)} 条）:")
+        for e in shown:
+            print(f"  {e['uci']}  {e['source']}《{e['name']}》 第{e['ply'] + 1}手")
 
     def show_opening_book_moves(self):
         """显示当前局面的开局库走法"""

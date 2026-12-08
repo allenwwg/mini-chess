@@ -2,6 +2,7 @@
 """回归测试：锁定已修复的 5 类问题 + 搜索口径。运行：python test_regression.py"""
 import os
 import sys
+import threading
 import types
 
 sys.stdout.reconfigure(errors='replace')
@@ -56,6 +57,8 @@ def test_server_no_double_apply():
     class Flask:
         def __init__(self, *a, **k): pass
         def route(self, *a, **k): return lambda f: f
+        def before_request(self, *a, **k): return lambda f: f
+        def after_request(self, *a, **k): return lambda f: f
         def run(self, *a, **k): pass
 
     class Req:
@@ -63,6 +66,8 @@ def test_server_no_double_apply():
 
     flask.Flask = Flask
     flask.jsonify = lambda o: o
+    flask.send_from_directory = lambda *a, **k: None
+    flask.g = types.SimpleNamespace()
     flask.request = Req()
     sys.modules['flask'] = flask
     cors = types.ModuleType('flask_cors')
@@ -70,13 +75,16 @@ def test_server_no_double_apply():
     sys.modules['flask_cors'] = cors
     import chess_server as cs
 
-    cs.game = ChineseChess()
+    # 服务端已改为会话制：game/lock/engine 均挂在 flask.g 上
+    flask.g.game = ChineseChess()
+    flask.g.sess = {'lock': threading.Lock()}
+    flask.g.engine = next(iter(cs.engine_pool.ENGINE_META))
     flask.request.json = {'start_row': 2, 'start_col': 1, 'end_row': 5, 'end_col': 1}
     r = cs.make_move()
     check('api/move 轮次只切一次', r['current_player'] == 'black', r['current_player'])
     check('api/move 历史不重复', len(r['move_history']) == 1, len(r['move_history']))
 
-    cs.game.iterative_deepening_search = lambda: (5, 1, 4, 1)
+    flask.g.game.iterative_deepening_search = lambda: (5, 1, 4, 1)
     r = cs.get_ai_move()
     check('api/ai_move 轮次只切一次', r['current_player'] == 'red', r['current_player'])
     check('api/ai_move 历史不重复', len(r['move_history']) == 2, len(r['move_history']))

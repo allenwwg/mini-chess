@@ -60,6 +60,8 @@ def _get_or_create_session():
 def _load_session():
     if not request.path.startswith('/api/'):
         return
+    if request.path.startswith('/api/book'):
+        return  # 谱库查询只读 JSON，不需要引擎会话
     g.sid, g.sess = _get_or_create_session()
     g.game = g.sess['game']
     g.engine = g.sess['engine']
@@ -142,6 +144,13 @@ def board_to_json():
 @app.route('/')
 def index():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html')
+    with open(path, 'r', encoding='utf-8') as f:
+        return f.read()
+
+
+@app.route('/study')
+def study_page():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'study.html')
     with open(path, 'r', encoding='utf-8') as f:
         return f.read()
 
@@ -337,6 +346,234 @@ def get_history():
         snapshots.append(_snapshot_for(fresh))
     return jsonify({'success': True, 'move_count': len(g.game.move_history),
                     'moves': [list(m) for m in g.game.move_history], 'snapshots': snapshots})
+
+
+# ===== 谱子学习页 (study.html) 数据接口 =====
+import json as _json
+import random as _random
+
+_BOOK_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          'data', 'classic_book.json')
+_BOOK_CACHE = {'data': None, 'mtime': 0.0}
+_BOOK_LOCK = threading.Lock()
+
+# 引擎初始局面（row 0 = 红方底线，row 9 = 黑方底线），90 字符 row-major
+_INITIAL_FLAT = ('RHBAKABHR' + '.........' + '.C.....C.' + 'P.P.P.P.P'
+                 + '.........' + '.........' + 'p.p.p.p.p' + '.c.....c.'
+                 + '.........' + 'rhbakabhr')
+
+
+def _book_lines():
+    """懒加载 classic_book.json（mtime 变化则重载）。"""
+    try:
+        mtime = os.path.getmtime(_BOOK_PATH)
+    except OSError:
+        return []
+    with _BOOK_LOCK:
+        if _BOOK_CACHE['data'] is None or _BOOK_CACHE['mtime'] != mtime:
+            try:
+                with open(_BOOK_PATH, 'r', encoding='utf-8') as f:
+                    _BOOK_CACHE['data'] = _json.load(f)
+                _BOOK_CACHE['mtime'] = mtime
+            except Exception:
+                return []
+        data = _BOOK_CACHE['data']
+        return data.get('lines', []) if isinstance(data, dict) else []
+
+
+def _line_brief(line, idx):
+    tags = line.get('tags') or {}
+    first = tags.get('first', 'red')
+    return {
+        'index': idx,
+        'id': line.get('id'),
+        'source': line.get('source', ''),
+        'name': line.get('name', ''),
+        'plies': len(line.get('moves', [])),
+        'result': line.get('result', ''),
+        'type': tags.get('type', ''),
+        'event': tags.get('event', ''),
+        'first': first if first in ('red', 'black') else 'red',
+    }
+
+
+# 谱路目录：经典古谱（全局谱）/ 象棋道古谱（按书名）/ 大师实战对局
+_CLASSIC_SOURCES = ('自出洞来无敌手', '梅花谱')
+_MASTER_SOURCES = ('CCPD大师对局', '东萍大师对局')
+_GUPU_SOURCES = ('象棋道古谱', '东萍古谱')  # 同源 DhtmlXQ 古谱
+
+
+def _line_in_group(line, group):
+    if not group or group == 'all':
+        return True
+    src = line.get('source', '')
+    tags = line.get('tags') or {}
+    if group == 'classic':
+        return src in _CLASSIC_SOURCES
+    if group == 'xqdao':
+        return src in _GUPU_SOURCES
+    if group == 'source:东萍古谱':
+        return src == '东萍古谱'
+    if group == 'master':
+        return src in _MASTER_SOURCES
+    if group.startswith('event:'):
+        return tags.get('event', '') == group[6:]
+    if group.startswith('source:'):
+        return src == group[7:]
+    return True
+
+
+def _line_match(line, source, ltype, q, group=''):
+    if not _line_in_group(line, group):
+        return False
+    if source and line.get('source', '') != source:
+        return False
+    if ltype and (line.get('tags') or {}).get('type', '') != ltype:
+        return False
+    if q:
+        hay = ((line.get('name', '') or '') + ' '
+               + (line.get('source', '') or '') + ' '
+               + ((line.get('tags') or {}).get('event', '') or '')).lower()
+        if q not in hay:
+            return False
+    return True
+
+
+@app.route('/api/book/categories', methods=['GET'])
+def book_categories():
+    """目录树：经典古谱 / 象棋道古谱（按书名）/ 大师对局；返回各组条数。"""
+    from collections import Counter
+    lines = _book_lines()
+    src = Counter(l.get('source', '') for l in lines)
+    ev = Counter((l.get('tags') or {}).get('event', '')
+                 for l in lines if l.get('source') in _GUPU_SOURCES)
+    groups = [
+        {'key': 'all', 'label': '全部谱路', 'count': len(lines), 'children': []},
+        {'key': 'classic', 'label': '经典古谱',
+         'count': sum(src[s] for s in _CLASSIC_SOURCES),
+         'children': [{'key': 'source:' + s, 'label': s, 'count': src[s]}
+                      for s in _CLASSIC_SOURCES if src[s]]},
+        {'key': 'xqdao', 'label': '古谱残局/排局',
+         'count': sum(src[s] for s in _GUPU_SOURCES),
+         'children': [{'key': 'event:' + k, 'label': k, 'count': v}
+                      for k, v in sorted(ev.items(), key=lambda x: -x[1]) if k]},
+        {'key': 'master', 'label': '大师实战对局',
+         'count': sum(src[s] for s in _MASTER_SOURCES),
+         'children': [{'key': 'source:' + s, 'label': s, 'count': src[s]}
+                      for s in _MASTER_SOURCES if src[s]]},
+    ]
+    return jsonify({'success': True, 'groups': groups})
+
+
+@app.route('/api/book/stats', methods=['GET'])
+def book_stats():
+    from collections import Counter
+    lines = _book_lines()
+    src = Counter(l.get('source', '') for l in lines)
+    return jsonify({
+        'success': True,
+        'total': len(lines),
+        'endgame': sum(1 for l in lines if l.get('start')),
+        'max_plies': max((len(l.get('moves', [])) for l in lines), default=0),
+        'sources': dict(src),
+    })
+
+
+@app.route('/api/book/lines', methods=['GET'])
+def book_lines_list():
+    lines = _book_lines()
+    source = (request.args.get('source') or '').strip()
+    ltype = (request.args.get('type') or '').strip()
+    q = (request.args.get('q') or '').strip().lower()
+    sort = (request.args.get('sort') or 'order').strip()
+    group = (request.args.get('group') or 'all').strip()
+    ltype2 = (request.args.get('ltype') or '').strip()  # 残局/全局
+    if not ltype:
+        ltype = ltype2
+    try:
+        page = max(1, int(request.args.get('page', 1)))
+        per_page = min(100, max(1, int(request.args.get('per_page', 30))))
+    except (TypeError, ValueError):
+        page, per_page = 1, 30
+
+    if request.args.get('random') == '1':
+        pool = [i for i, l in enumerate(lines)
+                if _line_match(l, source, ltype, q, group)]
+        if not pool:
+            return jsonify({'success': True, 'random': None})
+        idx = _random.choice(pool)
+        return jsonify({'success': True, 'random': _line_brief(lines[idx], idx)})
+
+    hits = [(i, _line_brief(lines[i], i)) for i in range(len(lines))
+            if _line_match(lines[i], source, ltype, q, group)]
+    if sort == 'long':
+        hits.sort(key=lambda x: -x[1]['plies'])
+    elif sort == 'short':
+        hits.sort(key=lambda x: x[1]['plies'])
+
+    total = len(hits)
+    start = (page - 1) * per_page
+    items = [b for _, b in hits[start:start + per_page]]
+    return jsonify({'success': True, 'total': total, 'page': page,
+                    'per_page': per_page, 'pages': (total + per_page - 1) // per_page,
+                    'items': items})
+
+
+@app.route('/api/book/line', methods=['GET'])
+def book_line_detail():
+    lines = _book_lines()
+    try:
+        idx = int(request.args.get('index', 0))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'bad index'}), 400
+    if not (0 <= idx < len(lines)):
+        return jsonify({'success': False, 'error': 'index out of range'}), 400
+    line = lines[idx]
+    tags = line.get('tags') or {}
+    first = tags.get('first', 'red')
+    if first not in ('red', 'black'):
+        first = 'red'
+    start_flat = line.get('start') or _INITIAL_FLAT
+    board = [list(start_flat[r * 9:(r + 1) * 9]) for r in range(10)]
+
+    from cn_notation import move_to_cn
+    player = first
+    steps = []
+    for uci in line.get('moves', []):
+        try:
+            # 谱库 UCI 的「rank 数字」= 引擎 row（0 = 红方底线）
+            sr = int(uci[1]); sc = ord(uci[0].lower()) - ord('a')
+            er = int(uci[3]); ec = ord(uci[2].lower()) - ord('a')
+        except (IndexError, ValueError):
+            continue
+        cn = None
+        try:
+            cn = move_to_cn(board, (sr, sc, er, ec))
+        except Exception:
+            pass
+        steps.append({'uci': uci, 'cn': cn, 'side': player,
+                      'from': [sr, sc], 'to': [er, ec]})
+        piece = board[sr][sc]
+        board[er][ec] = piece
+        board[sr][sc] = '.'
+        player = 'black' if player == 'red' else 'red'
+
+    return jsonify({
+        'success': True,
+        'index': idx,
+        'line': {
+            'id': line.get('id'),
+            'source': line.get('source', ''),
+            'name': line.get('name', ''),
+            'result': line.get('result', ''),
+            'first': first,
+            'type': tags.get('type', ''),
+            'event': tags.get('event', ''),
+            'url': tags.get('url', ''),
+            'start': [list(start_flat[r * 9:(r + 1) * 9]) for r in range(10)],
+            'steps': steps,
+        },
+    })
 
 
 if __name__ == '__main__':
