@@ -504,6 +504,18 @@ def book_lines_list():
         idx = _random.choice(pool)
         return jsonify({'success': True, 'random': _line_brief(lines[idx], idx)})
 
+    if request.args.get('random_n'):
+        # 批量随机（整本抽练用）：不重复抽 N 条
+        try:
+            n = min(50, max(1, int(request.args.get('random_n'))))
+        except (TypeError, ValueError):
+            n = 10
+        pool = [i for i, l in enumerate(lines)
+                if _line_match(l, source, ltype, q, group)]
+        picks = _random.sample(pool, min(n, len(pool)))
+        return jsonify({'success': True,
+                        'batch': [_line_brief(lines[i], i) for i in picks]})
+
     hits = [(i, _line_brief(lines[i], i)) for i in range(len(lines))
             if _line_match(lines[i], source, ltype, q, group)]
     if sort == 'long':

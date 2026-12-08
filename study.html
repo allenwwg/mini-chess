@@ -221,6 +221,25 @@
         width: 100%; max-width: 640px; min-height: 20px; padding: 6px 12px;
         background: #2b3a2b; border-radius: 6px; color: #a8e6a3; font-size: 13px;
     }
+    .quizbar select, .quizbar input[type=number] {
+        padding: 5px 8px; background: #232b3a; color: #e8e8e8;
+        border: 1px solid #36415a; border-radius: 6px; font-size: 12px;
+    }
+    .quizbar select { max-width: 180px; }
+    .quizbar input[type=number] { width: 52px; }
+    .quiz-panel {
+        width: 100%; max-width: 640px; background: #232b3a; border-radius: 8px;
+        padding: 10px 14px; font-size: 13px; line-height: 1.8;
+    }
+    .quiz-panel h4 { margin: 0 0 6px; color: #ffd479; font-size: 14px; }
+    .quiz-panel .prow { padding: 2px 0; border-bottom: 1px dashed #2c3547; }
+    .quiz-panel .bad { color: #ff8787; }
+    .quiz-panel .good { color: #8ce99a; }
+    .quiz-panel button {
+        padding: 5px 12px; border: none; border-radius: 6px; cursor: pointer;
+        background: #2b5fa8; color: #fff; font-size: 12px; margin: 6px 6px 0 0;
+    }
+    .quiz-panel button:hover { background: #356fc0; }
 </style>
 </head>
 <body>
@@ -283,9 +302,15 @@
             <button id="quizToggle">📝 开始练谱</button>
             <button id="quizHint" style="display:none">💡 提示</button>
             <button id="quizSkip" style="display:none">⏭ 跳过此步</button>
+            <select id="quizBook" title="选择棋书/目录后整本抽练"></select>
+            <input id="quizN" type="number" min="1" max="50" value="10" title="抽练局数">
+            <button id="quizBatchBtn" title="从所选棋书随机抽 N 局连续练">📚 抽练</button>
+            <button id="quizStatsBtn" title="累计学习统计">📊 统计</button>
             <span class="qstat" id="quizStat"></span>
         </div>
         <div class="quiz-hint-text" id="quizHintText" style="display:none"></div>
+        <div class="quiz-panel" id="quizPanel" style="display:none"></div>
+        <div class="quiz-panel" id="statsPanel" style="display:none"></div>
         <div class="movelist" id="movelist"></div>
     </main>
 </div>
@@ -370,11 +395,37 @@ function progressOf(idx, name, event) {
     return loadProgress()[idx + '|' + name + '|' + (event || '')] || null;
 }
 
+// 累计学习统计（localStorage）
+const STATS_KEY = 'xiangqi_study_stats_v1';
+let batch = null;   // {queue:[brief], idx, results:[]} 整本抽练状态
+
+function loadStats() {
+    try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); }
+    catch (e) { return {}; }
+}
+function recordStats() {
+    const s = loadStats();
+    s.games = (s.games || 0) + 1;
+    s.plies = (s.plies || 0) + line.steps.length;
+    s.correct = (s.correct || 0) + quiz.correct;
+    s.wrong = (s.wrong || 0) + quiz.wrong;
+    s.hinted = (s.hinted || 0) + quiz.hinted;
+    s.skipped = (s.skipped || 0) + quiz.skipped;
+    const bk = line.event || line.source || '其他';
+    s.books = s.books || {};
+    const b = s.books[bk] = s.books[bk] || { games: 0, plies: 0 };
+    b.games += 1; b.plies += line.steps.length;
+    s.ts = Date.now();
+    try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) {}
+}
+
 function inQuiz() { return !!quiz; }
 
 function quizStart() {
     if (!line) return alert('请先选择一条谱路');
-    quiz = { sel: null, hint: 0, correct: 0, wrong: 0, hinted: 0, skipped: 0 };
+    quiz = { sel: null, hint: 0, correct: 0, wrong: 0, hinted: 0, skipped: 0,
+             mistakes: [] };
+    document.getElementById('quizPanel').style.display = 'none';
     pos = 0; stop(); lastAnimatedKey = null;
     document.getElementById('quizToggle').textContent = '🚪 退出练谱';
     document.getElementById('quizToggle').classList.add('on');
@@ -400,8 +451,11 @@ function quizExit() {
 function quizStatus() {
     if (!quiz) return;
     const el = document.getElementById('quizStat');
-    el.textContent = `第 ${pos}/${line.steps.length} 步 · 对 ${quiz.correct} / 错 ${quiz.wrong} ` +
-                     `· 提示 ${quiz.hinted} / 跳过 ${quiz.skipped}`;
+    const pre = batch
+        ? `【抽练 ${Math.min(batch.idx + 1, batch.queue.length)}/${batch.queue.length}】`
+        : '';
+    el.textContent = pre + `第 ${pos}/${line.steps.length} 步 · 对 ${quiz.correct} / 错 ${quiz.wrong} ` +
+                      `· 提示 ${quiz.hinted} / 跳过 ${quiz.skipped}`;
 }
 
 function quizClickCell(row, col) {
@@ -430,6 +484,13 @@ function quizClickCell(row, col) {
     const hit = (sr === expected.from[0] && sc === expected.from[1] &&
                  row === expected.to[0] && col === expected.to[1]);
     if (!hit) {
+        quiz.mistakes.push({
+            ply: pos + 1,
+            expect: expected.cn || expected.uci,
+            side: expected.side,
+            tried: pieceNames[board[sr][sc]] || '?',
+            target: [row, col],
+        });
         quizWrong(findCell(row, col), '走法与原谱不符，再想想');
         return;
     }
@@ -495,13 +556,144 @@ function quizFinish() {
                      correct: quiz.correct, wrong: quiz.wrong,
                      hinted: quiz.hinted, skipped: quiz.skipped };
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(p));
+    recordStats();
+    const res = { name: line.name, correct: quiz.correct, wrong: quiz.wrong,
+                  hinted: quiz.hinted, skipped: quiz.skipped,
+                  mistakes: quiz.mistakes.slice() };
+    document.getElementById('quizHint').style.display = 'none';
+    document.getElementById('quizSkip').style.display = 'none';
+    if (batch) {
+        // 整本抽练：记录结果，稍后自动进入下一局
+        batch.results.push(res);
+        quizStatus();
+        document.getElementById('quizHintText').textContent =
+            `✅ 完成《${line.name}》 对 ${res.correct} / 错 ${res.wrong}` +
+            (res.mistakes.length ? `（${res.mistakes.length} 处错步，批次结束后复盘）` : '，全对！') +
+            ' —— 即将进入下一局…';
+        batch.idx++;
+        fetchLines(false);
+        setTimeout(() => { if (batch) batchNext(); }, 1400);
+        return;
+    }
     document.getElementById('quizHintText').textContent =
         `✅ 完成《${line.name}》全 ${line.steps.length} 手！` +
         ` 对 ${quiz.correct} / 错 ${quiz.wrong} / 提示 ${quiz.hinted} / 跳过 ${quiz.skipped}`;
     quizStatus();
-    document.getElementById('quizHint').style.display = 'none';
-    document.getElementById('quizSkip').style.display = 'none';
     fetchLines(false);
+    if (res.mistakes.length) renderReview(res.mistakes, line.name);
+}
+
+// ===== 整本抽练 =====
+async function quizBatchStart() {
+    const key = document.getElementById('quizBook').value;
+    if (!key) return alert('请先选择一本棋书（右侧下拉框）');
+    const n = Math.min(50, Math.max(1,
+        parseInt(document.getElementById('quizN').value, 10) || 10));
+    const d = await fetchJson('/api/book/lines?' +
+        new URLSearchParams({ group: key, random_n: n }).toString());
+    if (!d.batch || !d.batch.length) return alert('该目录下没有可抽的谱路');
+    batch = { queue: d.batch, idx: 0, results: [] };
+    document.getElementById('statsPanel').style.display = 'none';
+    batchNext();
+}
+
+function batchNext() {
+    if (!batch) return;
+    if (batch.idx >= batch.queue.length) { showBatchSummary(); return; }
+    openLine(batch.queue[batch.idx].index).then(() => quizStart());
+}
+
+function showBatchSummary() {
+    if (!batch) return;
+    const rs = batch.results;
+    let html = `<h4>📚 抽练完成（${rs.length} 局）</h4>`;
+    rs.forEach((r, i) => {
+        html += `<div class="prow">${i + 1}. ${esc(r.name)} — ` +
+            `对 <span class="good">${r.correct}</span> / 错 <span class="bad">${r.wrong}</span>` +
+            ` / 提示 ${r.hinted} / 跳过 ${r.skipped}` +
+            (r.mistakes.length
+                ? `<br><span class="bad">错步：${r.mistakes.map(m =>
+                    `第${m.ply}手应走「${esc(m.expect)}」`).join('；')}</span>`
+                : '') + '</div>';
+    });
+    const totalWrong = rs.reduce((a, r) => a + r.wrong, 0);
+    html += `<div class="prow">合计错步：${totalWrong} 处</div>`;
+    html += '<div><button id="batchAgain">🔄 再抽一轮</button>' +
+            '<button id="batchClose">关闭</button></div>';
+    const pnl = document.getElementById('quizPanel');
+    pnl.innerHTML = html;
+    pnl.style.display = 'block';
+    document.getElementById('batchAgain').onclick = quizBatchStart;
+    document.getElementById('batchClose').onclick =
+        () => { pnl.style.display = 'none'; };
+    batch = null;
+}
+
+// ===== 错步复盘 =====
+function renderReview(mistakes, name) {
+    const pnl = document.getElementById('quizPanel');
+    let html = `<h4>❌ 《${esc(name)}》错步复盘（${mistakes.length} 处）</h4>`;
+    for (const m of mistakes) {
+        const side = m.side === 'red' ? '红' : '黑';
+        const file = m.side === 'red' ? (9 - m.target[1]) : (m.target[1] + 1);
+        html += `<div class="prow">第 ${m.ply} 手（${side}）应走 ` +
+            `<b class="good">${esc(m.expect)}</b>，你走了「${esc(m.tried)}」到第 ${file} 路</div>`;
+    }
+    html += '<div class="prow" style="color:#8b95a7">点左侧列表重开本谱可再练一遍。</div>';
+    pnl.innerHTML = html;
+    pnl.style.display = 'block';
+}
+
+// ===== 学习统计 =====
+function renderStats() {
+    const s = loadStats();
+    const pnl = document.getElementById('statsPanel');
+    let html = '<h4>📊 学习统计</h4>';
+    if (!s.games) {
+        html += '<div>还没有记录 —— 完成一局练谱后会出现在这里。</div>';
+    } else {
+        const tot = (s.correct || 0) + (s.wrong || 0);
+        const acc = tot ? Math.round(100 * s.correct / tot) : 0;
+        html += `<div>累计完成 <b>${s.games}</b> 局 · 走子 <b>${s.plies}</b> 手 · ` +
+            `着法正确率 <b>${acc}%</b></div>`;
+        html += `<div>对 ${s.correct || 0} / 错 ${s.wrong || 0} / ` +
+            `提示 ${s.hinted || 0} / 跳过 ${s.skipped || 0}</div>`;
+        const books = Object.entries(s.books || {})
+            .sort((a, b) => b[1].games - a[1].games).slice(0, 12);
+        if (books.length) {
+            html += '<div style="margin-top:6px">' +
+                books.map(([k, v]) => `${esc(k)}：${v.games} 局/${v.plies} 手`).join(' · ') +
+                '</div>';
+        }
+        html += '<div><button id="statsClear">🗑 清空统计</button></div>';
+    }
+    pnl.innerHTML = html;
+    const btn = document.getElementById('statsClear');
+    if (btn) btn.onclick = () => {
+        localStorage.removeItem(STATS_KEY);
+        pnl.style.display = 'none';
+    };
+}
+
+// 棋书下拉（整本抽练用）：目录树的组 + 子项
+function populateBooks(groups) {
+    const sel = document.getElementById('quizBook');
+    sel.innerHTML = '<option value="">选择棋书…</option>';
+    for (const g of groups) {
+        const og = document.createElement('optgroup');
+        og.label = g.label;
+        const top = document.createElement('option');
+        top.value = g.key;
+        top.textContent = g.label + `（全部 ${g.count.toLocaleString()}）`;
+        og.appendChild(top);
+        for (const c of g.children) {
+            const o = document.createElement('option');
+            o.value = c.key;
+            o.textContent = c.label + `（${c.count.toLocaleString()}）`;
+            og.appendChild(o);
+        }
+        sel.appendChild(og);
+    }
 }
 
 function computeBoard(n) {
@@ -660,8 +852,7 @@ async function fetchLines(reset) {
         q: document.getElementById('q').value.trim(),
         sort: document.getElementById('sort').value,
     });
-    const r = await fetch('/api/book/lines?' + p.toString());
-    const d = await r.json();
+    const d = await fetchJson('/api/book/lines?' + p.toString());
     total = d.total; pages = d.pages;
     const list = document.getElementById('list');
     list.innerHTML = '';
@@ -698,8 +889,7 @@ function esc(s) {
 }
 
 async function openLine(index) {
-    const r = await fetch('/api/book/line?index=' + index);
-    const d = await r.json();
+    const d = await fetchJson('/api/book/line?index=' + index);
     if (!d.success) return alert(d.error);
     if (quiz) quizExit();
     line = d.line;
@@ -728,13 +918,27 @@ document.getElementById('random').onclick = async () => {
     const p = new URLSearchParams({ random: 1, group: group,
         type: document.getElementById('type').value,
         q: document.getElementById('q').value.trim() });
-    const d = await (await fetch('/api/book/lines?' + p.toString())).json();
+    const d = await fetchJson('/api/book/lines?' + p.toString());
     if (d.random) openLine(d.random.index);
 };
-document.getElementById('quizToggle').onclick = () => { if (quiz) quizExit(); else quizStart(); };
+document.getElementById('quizToggle').onclick = () => {
+    if (quiz || batch) {
+        batch = null;
+        quizExit();
+        document.getElementById('quizPanel').style.display = 'none';
+    } else {
+        quizStart();
+    }
+};
 document.getElementById('quizHint').onclick = quizHint;
 document.getElementById('quizSkip').onclick = quizSkip;
-for (const id of ('btnFirst', 'btnPrev', 'btnNext', 'btnLast')) {
+document.getElementById('quizBatchBtn').onclick = quizBatchStart;
+document.getElementById('quizStatsBtn').onclick = () => {
+    const pnl = document.getElementById('statsPanel');
+    if (pnl.style.display === 'none') { renderStats(); pnl.style.display = 'block'; }
+    else pnl.style.display = 'none';
+};
+for (const id of ['btnFirst', 'btnPrev', 'btnNext', 'btnLast']) {
     document.getElementById(id).onclick = () => {
         if (inQuiz()) return;
         stop();
@@ -805,14 +1009,28 @@ function renderCatalog(data) {
 
 // ===== 初始化 =====
 initBoardSvg();
+// 带重试的 JSON 拉取（服务刚启动时偶发失败）
+async function fetchJson(url, tries) {
+    tries = tries || 4;
+    for (let i = 0; ; i++) {
+        try {
+            const r = await fetch(url);
+            return await r.json();
+        } catch (e) {
+            if (i >= tries - 1) throw e;
+            await new Promise(res => setTimeout(res, 700));
+        }
+    }
+}
 (async function init() {
     const [s, cat] = await Promise.all([
-        fetch('/api/book/stats').then(r => r.json()),
-        fetch('/api/book/categories').then(r => r.json()),
+        fetchJson('/api/book/stats'),
+        fetchJson('/api/book/categories'),
     ]);
     document.getElementById('stat').textContent =
         s.total.toLocaleString() + ' 条谱路 · ' + s.endgame.toLocaleString() + ' 个残局/排局';
     renderCatalog(cat);
+    populateBooks(cat.groups);
     fetchLines(true);
 })();
 </script>
