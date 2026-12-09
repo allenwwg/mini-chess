@@ -44,9 +44,19 @@
     const engineId = options.id || 'wasm';
     const engineLabel = options.label || 'WASM C 引擎';
     /* P2-12: pro opening book is a JS-side Map fetched by the worker.
-     * Absent (or failed to load) -> hand-written book / search fallback. */
-    const proBook = options.proBook || null;
-    const res = await fetch(url);
+     * Absent (or failed to load) -> hand-written book / search fallback.
+     * May also be a Promise: the worker passes it so the book download and
+     * the wasm download proceed in parallel; it is awaited here (after the
+     * wasm fetch is already in flight) before the engine object is returned. */
+    const proBookOpt = options.proBook || null;
+    const wasmPromise = fetch(url);
+    let proBook = proBookOpt;
+    if (proBook && typeof proBook.then === 'function') {
+      // A failed book load must never break engine creation (same policy as
+      // loadProBook's own try/catch): fall back to null -> hand-written book.
+      try { proBook = await proBook; } catch (e) { proBook = null; }
+    }
+    const res = await wasmPromise;
     if (!res.ok) throw new Error('xq.wasm fetch failed: ' + res.status);
     const bytes = await res.arrayBuffer();
     const imports = {

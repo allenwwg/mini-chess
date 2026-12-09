@@ -1,25 +1,63 @@
 importScripts('xq.js');
 
-/* Both browser engines are instantiated once and kept in sync on switch.
+/* Two browser engines, kept in sync on switch. Only the active one is
+ * instantiated at startup; the other is created lazily on first switch
+ * (see loadEngine) so page load does less work.
  * 'wasm'    -> xq.wasm        (v1 baseline)
- * 'wasm-r6' -> xq_r6core.wasm (r6 port)
+ * 'wasm-r6' -> xq_r6core.wasm (r6 port, default)
  */
 const ENGINE_SPECS = {
   'wasm': { url: 'xq.wasm', label: 'WASM C 引擎' },
   'wasm-r6': { url: 'xq_r6core.wasm', label: 'WASM R6 引擎' },
 };
 
-const engines = new Map();
+const engines = new Map();   // engine id -> Promise<engine>（懒创建，见 loadEngine）
 let currentId = 'wasm-r6';
-let initPromise = null;
 let currentSettings = {};
 
 /* P2-12: pro opening book is fetched as a compact XQPB binary and parsed on
  * the JS side into a Map; it is NOT embedded in the wasm module. Any failure
- * (missing file / bad magic / truncated body) leaves proBook = null, and
- * xq.js falls back to the hand-written book then search without crashing. */
-let proBook = null;
-let proBookAttempted = false;
+ * (missing file / bad magic / truncated body) resolves to null, and xq.js
+ * falls back to the hand-written book then search without crashing.
+ * The promise is shared: the engine that needs the book awaits it, so the
+ * book download runs in parallel with the wasm download instead of before. */
+let proBookPromise = null;
+
+function getProBook() {
+  if (!proBookPromise) proBookPromise = loadProBook();
+  return proBookPromise;
+}
+
+async function loadProBook() {
+  try {
+    const res = await fetch('books_pro.bin');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const buf = await res.arrayBuffer();
+    const map = parseProBook(buf);
+    console.log('[pro book] loaded ' + map.size + ' positions');
+    return map;
+  } catch (err) {
+    console.warn('[pro book] unavailable, using hand-written book / search: ' + err);
+    return null;
+  }
+}
+
+/* Engines are created on demand: only the active engine is instantiated at
+ * startup (roughly half the cold-start work); the other is built the first
+ * time the user switches to it. A failed creation is dropped from the cache
+ * so a later attempt retries instead of caching the rejection. */
+function loadEngine(id) {
+  let p = engines.get(id);
+  if (!p) {
+    const spec = ENGINE_SPECS[id];
+    p = XQ.create(spec.url, {
+      id: id, label: spec.label, proBook: getProBook(),
+    });
+    p.catch(function () { if (engines.get(id) === p) engines.delete(id); });
+    engines.set(id, p);
+  }
+  return p;
+}
 
 function parseProBook(buf) {
   const dv = new DataView(buf);
@@ -48,36 +86,6 @@ function parseProBook(buf) {
     map.set(key, cands);
   }
   return map;
-}
-
-async function loadProBook() {
-  if (proBookAttempted) return;
-  proBookAttempted = true;
-  try {
-    const res = await fetch('books_pro.bin');
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const buf = await res.arrayBuffer();
-    proBook = parseProBook(buf);
-    console.log('[pro book] loaded ' + proBook.size + ' positions');
-  } catch (err) {
-    console.warn('[pro book] unavailable, using hand-written book / search: ' + err);
-    proBook = null;
-  }
-}
-
-async function ensureAll() {
-  if (!initPromise) {
-    initPromise = (async function () {
-      await loadProBook();
-      for (const id of Object.keys(ENGINE_SPECS)) {
-        const spec = ENGINE_SPECS[id];
-        engines.set(id, await XQ.create(spec.url, {
-          id: id, label: spec.label, proBook: proBook,
-        }));
-      }
-    })();
-  }
-  return initPromise;
 }
 
 function engineList() {
@@ -111,44 +119,54 @@ self.onmessage = async function (ev) {
   const op = ev.data.op;
   const args = ev.data.args || {};
   try {
-    await ensureAll();
+    if (op === 'engines') {   // 只列表，不需要引擎就绪
+      self.postMessage({ id: id, ok: true, data: engineList() });
+      return;
+    }
+    await loadEngine(currentId);
     if (op === 'init') {
       self.postMessage({ id: id, ready: true });
       return;
     }
+    const eng = engines.get(currentId);
     let data;
     switch (op) {
-      case 'state': data = engines.get(currentId).state(); break;
-      case 'legal': data = { moves: engines.get(currentId).legalMoves(args.row, args.col) }; break;
-      case 'move': data = engines.get(currentId).move(args.start_row, args.start_col, args.end_row, args.end_col); break;
-      case 'ai': data = engines.get(currentId).aiMove(); break;
-      case 'reset': data = engines.get(currentId).reset(); break;
-      case 'takeback': data = engines.get(currentId).takeback(args.count); break;
-      case 'resign': data = engines.get(currentId).resign(args.player); break;
-      case 'history': data = engines.get(currentId).history(); break;
+      case 'state': data = eng.state(); break;
+      case 'legal': data = { moves: eng.legalMoves(args.row, args.col) }; break;
+      case 'move': data = eng.move(args.start_row, args.start_col, args.end_row, args.end_col); break;
+      case 'ai': data = eng.aiMove(); break;
+      case 'reset': data = eng.reset(); break;
+      case 'takeback': data = eng.takeback(args.count); break;
+      case 'resign': data = eng.resign(args.player); break;
+      case 'history': data = eng.history(); break;
       case 'settings':
         currentSettings = Object.assign({}, args);
-        for (const e of engines.values()) e.settings(args);
+        eng.settings(args);
+        // 已创建的其它引擎同步设置（懒创建的引擎在切换时由 syncInto 应用）；
+        // 创建失败的忽略即可，不影响当前引擎。
+        for (const [eid, p] of engines) {
+          if (eid !== currentId) p.then(function (e) { e.settings(args); }, function () {});
+        }
         data = { success: true };
         break;
-      case 'engines': data = engineList(); break;
       case 'switch_engine': {
         const target = args.engine_id;
         if (!Object.prototype.hasOwnProperty.call(ENGINE_SPECS, target)) {
           throw new Error('unknown engine_id: ' + target);
         }
-        const src = engines.get(currentId);
         const wasActive = (target === currentId);
         if (!wasActive) {
-          const dst = engines.get(target);
+          const src = await loadEngine(currentId);
+          const dst = await loadEngine(target);   // 首次切换到这里才实例化
           syncInto(dst, src);
           currentId = target;
         }
+        const active = await loadEngine(currentId);
         data = Object.assign({
           success: true,
           message: wasActive ? 'already active' : ('switched to ' + ENGINE_SPECS[target].label),
           already_active: wasActive,
-        }, engines.get(currentId).state());
+        }, active.state());
         break;
       }
       default: throw new Error('unknown wasm op: ' + op);
