@@ -128,7 +128,9 @@ self.onmessage = async function (ev) {
       self.postMessage({ id: id, ready: true });
       return;
     }
-    const eng = engines.get(currentId);
+    // engines 存的是 Promise（懒创建），必须 await 取到引擎对象本身；
+    // 之前直接 engines.get() 拿到 Promise，导致 eng.state is not a function。
+    const eng = await loadEngine(currentId);
     let data;
     switch (op) {
       case 'state': data = eng.state(); break;
