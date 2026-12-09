@@ -87,6 +87,7 @@ static void zobrist_init(void) {
 static int iabs(int x) { return x < 0 ? -x : x; }
 static int in_board(int r, int c) { return r >= 0 && r < 10 && c >= 0 && c < 9; }
 static i8 make_move(XQ *g, u16 mv, int track);
+static int lc_filter_moves(XQ *g, u16 *in, int n, u16 *out);
 static void undo_move(XQ *g, u16 mv, i8 cap);
 
 static char pchar(i8 p) {
@@ -432,7 +433,10 @@ static int longcheck_state(XQ *g) {
     if (g->hlen < 4) return 0;
     for (i = 0; i < g->hlen; i++) if (g->zh[i] == g->z) { first = i; break; }
     if (first < 0) return 0;
-    for (i = 0; i < g->hlen; i++) {
+    /* Count only inside the repetition window [first, hlen). Early-game moves
+     * before the first occurrence of the current position must not veto the
+     * perpetual-check detection (parity with r6 _longcheck_state). */
+    for (i = first; i < g->hlen; i++) {
         int sd = g->ch_side[i], gave = g->ch_gave[i];
         if (sd == 1) { cr++; if (gave != 1) ar = 0; }
         else { cb++; if (gave != 1) ab = 0; }
@@ -624,6 +628,12 @@ u16 xq_ai_move(int max_depth, int ms) {
     int t0 = (int)now_ms();
     int score = 0;
     if (!n) return 0xffff;
+    /* Tiantian ban: filter the root like r6 does (see xq_r6core.c). */
+    {
+        u16 filt[MAX_MOVES];
+        int fn = lc_filter_moves(g, moves, n, filt);
+        if (fn > 0 && fn < n) { for (i = 0; i < fn; i++) moves[i] = filt[i]; n = fn; }
+    }
     deadline = (u64)(t0 + (ms > 0 ? ms : 1000));
     timed_out = 0;
     g->nodes = 0;
@@ -683,12 +693,15 @@ int xq_side(void) { return G.side; }
 /* UI-only long-check ban: drop moves that return to a position seen in the cycle. */
 static int lc_filter_moves(XQ *g, u16 *in, int n, u16 *out) {
     int st = longcheck_state(g), mover = g->side == 1 ? 3 : 4;
-    int m = 0, i, j;
+    int m = 0, i, j, first = 0;
     if (st != mover) { for (i = 0; i < n; i++) out[i] = in[i]; return n; }
+    /* Ban list = positions inside the repetition cycle only (parity with r6
+     * _lc_filter), not the whole game history. */
+    for (i = 0; i < g->hlen; i++) if (g->zh[i] == g->z) { first = i; break; }
     for (i = 0; i < n; i++) {
         int seen = 0;
         i8 cap = make_move(g, in[i], 0);
-        for (j = 0; j < g->hlen; j++) if (g->zh[j] == g->z) { seen = 1; break; }
+        for (j = first; j < g->hlen; j++) if (g->zh[j] == g->z) { seen = 1; break; }
         undo_move(g, in[i], cap);
         if (!seen) out[m++] = in[i];
     }
@@ -755,11 +768,12 @@ void xq_resign(int side) { G.resigned = side == 1 ? 1 : 2; }
 /* 1 if every legal evasion returns to a position already seen in the cycle */
 static int lc_no_escape(XQ *g) {
     u16 tmp[MAX_MOVES];
-    int n = gen_legal(g, tmp, 0), i, j;
+    int n = gen_legal(g, tmp, 0), i, j, first = 0;
+    for (i = 0; i < g->hlen; i++) if (g->zh[i] == g->z) { first = i; break; }
     for (i = 0; i < n; i++) {
         int seen = 0;
         i8 cap = make_move(g, tmp[i], 0);
-        for (j = 0; j < g->hlen; j++) if (g->zh[j] == g->z) { seen = 1; break; }
+        for (j = first; j < g->hlen; j++) if (g->zh[j] == g->z) { seen = 1; break; }
         undo_move(g, tmp[i], cap);
         if (!seen) return 0;
     }
@@ -773,13 +787,15 @@ int xq_result(void) {
     int lc = longcheck_state(&G), n;
     if (G.resigned) return G.resigned == 1 ? 2 : 1;
     if (lc == 2) return 3;
+    if (lc == 1) return 0;   /* ongoing suppresses the repetition draw */
     if (lc == 3 || lc == 4) {
         int sd = lc == 3 ? 1 : -1;
         if (G.side != sd) return 0;
         return lc_no_escape(&G) ? (sd == 1 ? 2 : 1) : 0;
     }
     n = gen_legal(&G, moves, 0);
-    if (!n) return king_in_check(&G, G.side) ? (G.side == 1 ? 2 : 1) : 3;
+    /* checkmate OR stalemate: side to move loses (parity with r6). */
+    if (!n) return G.side == 1 ? 2 : 1;
     if (prior_count(&G) >= 2) return 3;
     if (G.halfmove >= 120) return 3;
     return 0;
@@ -792,6 +808,7 @@ int xq_end_reason(void) {
     int lc;
     if (G.resigned) return 1;
     lc = longcheck_state(&G);
+    if (lc == 1) return 0;   /* ongoing: no terminal reason, mirrors xq_result */
     if (lc == 2 || ((lc == 3 || lc == 4) && G.side == (lc == 3 ? 1 : -1) && lc_no_escape(&G))) return 2;
     if (!gen_legal(&G, moves, 0)) return king_in_check(&G, G.side) ? 3 : 6;
     if (prior_count(&G) >= 2) return 4;

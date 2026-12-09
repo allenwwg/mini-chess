@@ -37,6 +37,7 @@ function buildShim() {
     '#include "' + inc + '"',
     '__attribute__((export_name("xq_setup_board_test"))) void xq_setup_board_test(const i8 *b, int side) {',
     '  int i; xq_reset(); for (i = 0; i < 90; i++) G.b[i] = b[i];',
+    '  for (i = 0; i < MAX_HIST; i++) { G.ch_side[i] = 0; G.ch_gave[i] = 255; }',
     '  G.side = (i8)side; G.hlen = 0; G.halfmove = 0; G.resigned = 0;',
     '  find_kings(&G); zrecalc(&G); recalc_mat_pst(&G); clear_tt(&G);',
     '}',
@@ -45,6 +46,10 @@ function buildShim() {
     '}',
     '__attribute__((export_name("xq_legal_raw_test"))) int xq_legal_raw_test(int sr, int sc, u16 *out) {',
     '  (void)sr; (void)sc; return gen_legal(&G, out, 0);',
+    '}',
+    '__attribute__((export_name("xq_legal_filtered_test"))) int xq_legal_filtered_test(u16 *out) {',
+    '  u16 all[MAX_MOVES]; int n = gen_legal(&G, all, 0);',
+    '  return lc_filter_moves(&G, all, n, out);',
     '}',
   ].join('\n'), 'ascii');
   const args = ['cc', '-target', 'wasm32-freestanding', '-O2', '-nostdlib',
@@ -76,33 +81,29 @@ function run() {
 
   for (const c of ref.cases) {
     for (let i = 0; i < 90; i++) {
-      const row = ref.board[Math.floor(i / 9)];
+      const row = c.board[Math.floor(i / 9)];
       i8[SP + i] = PIECE[row[i % 9]] === undefined ? 0 : PIECE[row[i % 9]];
     }
     e.xq_setup_board_test(SP, 1);
-    for (let cy = 0; cy < c.cycles; cy++) {
-      for (const m of ref.cycle) e.xq_make(m[0], m[1], m[2], m[3]);
-    }
-    if (c.mutual) {
-      const n = c.check_history_len;
+    for (const m of c.plays) e.xq_make(m[0], m[1], m[2], m[3]);
+    if (c.lc_sides) {
+      const n = c.lc_sides.length;
       for (let i = 0; i < n; i++) {
-        i8[SP + 200 + i] = i % 2 === 0 ? 1 : 2;
-        i8[SP + 400 + i] = 1;
+        i8[SP + 200 + i] = c.lc_sides[i];
+        i8[SP + 400 + i] = c.lc_gave[i];
       }
       e.xq_set_lc_test(n, SP + 200, SP + 400);
     }
     const stateCode = e.xq_longcheck_state();
     const winnerCode = e.xq_result();
     const endReason = e.xq_end_reason();
-    const rawN = e.xq_legal_raw_test(0, 3, SP + 800);
+    const rawN = e.xq_legal_raw_test(0, 0, SP + 800);
     const raw = [];
     for (let i = 0; i < rawN; i++) raw.push(unpack(u16[(SP + 800) / 2 + i]));
     const RAW = new Set(raw.map(key));
+    const filtN = e.xq_legal_filtered_test(SP + 1200);
     const filtered = [];
-    for (const [r, col] of [[0, 0], [0, 3]]) {
-      const n = e.xq_legal_moves(r, col, SP + 1200);
-      for (let i = 0; i < n; i++) filtered.push(unpack(u16[(SP + 1200) / 2 + i]));
-    }
+    for (let i = 0; i < filtN; i++) filtered.push(unpack(u16[(SP + 1200) / 2 + i]));
     const FILT = new Set(filtered.map(key));
     const removed = raw.map(key).filter((k) => !FILT.has(k)).sort();
     const nativeRemoved = c.removed.map(key).sort();
