@@ -6,8 +6,8 @@ import threading
 import types
 
 sys.stdout.reconfigure(errors='replace')
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 from mini_chess import ChineseChess
 
@@ -69,25 +69,37 @@ def test_server_no_double_apply():
     flask.send_from_directory = lambda *a, **k: None
     flask.g = types.SimpleNamespace()
     flask.request = Req()
+    real_flask = sys.modules.get('flask')
     sys.modules['flask'] = flask
     cors = types.ModuleType('flask_cors')
     cors.CORS = lambda *a, **k: None
     sys.modules['flask_cors'] = cors
-    import chess_server as cs
+    # 其它用例（如 test_integration）可能已用真 flask 导入过 chess_server；必须先丢
+    # 掉缓存重新执行，否则这里拿到的还是真 flask.g —— 脱离请求上下文会抛
+    # RuntimeError。单独跑本文件时看不出差别，pytest 全量跑才会暴露。
+    sys.modules.pop('chess_server', None)
+    try:
+        import chess_server as cs
 
-    # 服务端已改为会话制：game/lock/engine 均挂在 flask.g 上
-    flask.g.game = ChineseChess()
-    flask.g.sess = {'lock': threading.Lock()}
-    flask.g.engine = next(iter(cs.engine_pool.ENGINE_META))
-    flask.request.json = {'start_row': 2, 'start_col': 1, 'end_row': 5, 'end_col': 1}
-    r = cs.make_move()
-    check('api/move 轮次只切一次', r['current_player'] == 'black', r['current_player'])
-    check('api/move 历史不重复', len(r['move_history']) == 1, len(r['move_history']))
+        # 服务端已改为会话制：game/lock/engine 均挂在 flask.g 上
+        flask.g.game = ChineseChess()
+        flask.g.sess = {'lock': threading.Lock()}
+        flask.g.engine = next(iter(cs.engine_pool.ENGINE_META))
+        flask.request.json = {'start_row': 2, 'start_col': 1, 'end_row': 5, 'end_col': 1}
+        r = cs.make_move()
+        check('api/move 轮次只切一次', r['current_player'] == 'black', r['current_player'])
+        check('api/move 历史不重复', len(r['move_history']) == 1, len(r['move_history']))
 
-    flask.g.game.iterative_deepening_search = lambda: (5, 1, 4, 1)
-    r = cs.get_ai_move()
-    check('api/ai_move 轮次只切一次', r['current_player'] == 'red', r['current_player'])
-    check('api/ai_move 历史不重复', len(r['move_history']) == 2, len(r['move_history']))
+        flask.g.game.iterative_deepening_search = lambda: (5, 1, 4, 1)
+        r = cs.get_ai_move()
+        check('api/ai_move 轮次只切一次', r['current_player'] == 'red', r['current_player'])
+        check('api/ai_move 历史不重复', len(r['move_history']) == 2, len(r['move_history']))
+    finally:
+        # 别把假 flask 留给后面的用例
+        if real_flask is not None:
+            sys.modules['flask'] = real_flask
+        else:
+            sys.modules.pop('flask', None)
 
 
 def test_game_state():

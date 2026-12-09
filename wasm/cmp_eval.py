@@ -4,7 +4,7 @@ import json
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, 'exp_bb', 's2'))
+sys.path.insert(0, os.path.join(ROOT, 'engines', 's2'))
 from mini_chess_cy_s2_r6 import ChineseChess as R6
 
 g = R6()

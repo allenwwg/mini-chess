@@ -1,38 +1,32 @@
 """Runtime engine pool for the HTML UI.
 
 Engines (slow -> fast): Python reference / Cython production /
-merged S2 engine (default). Historical S2 checkpoints remain in exp_bb/s2
-as provenance but are no longer exposed in the UI. The engine_selector.py picks ONE engine at
-process start via CHESS_ENGINE; this module loads all ChineseChess classes on
-demand and migrates the live game state between them, so the UI can switch
-engines mid-game without losing the board. Only UI-facing files use this module;
-production UCI entrypoints are untouched.
+merged S2 engine (default). Legal ids, modules and their on-disk location live
+in ``engine_registry`` — this module must NOT define its own list. The
+engine_selector.py picks ONE engine at process start via CHESS_ENGINE; this
+module loads all ChineseChess classes on demand and migrates the live game
+state between them, so the UI can switch engines mid-game without losing the
+board. Only UI-facing files use this module; production UCI entrypoints are
+untouched.
 """
 import copy
 import importlib
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-S2_DIR = os.path.join(ROOT, 'exp_bb', 's2')
+import engine_registry as ER
 
-ENGINE_IDS = ('py', 'cy', 'evalinc')
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+#: 兼容旧代码的历史名字：S2 系列引擎目录（现由 engine_registry 定义）
+S2_DIR = ER.extra_path('evalinc')
+
+# 规范引擎 id 与元数据一律取自 engine_registry：本模块只负责"加载 + 状态迁移"，
+# 不再自己定义合法取值，避免两处口径漂移。
+ENGINE_IDS = ER.ENGINE_IDS
 ENGINE_META = {
-    'py': {
-        'label': 'Python 参考版',
-        'module': 'mini_chess',
-        'note': '语义真源，最慢，用于对照与迁移校验',
-    },
-    'cy': {
-        'label': 'Cython 生产版',
-        'module': 'mini_chess_cy',
-        'note': '部署基线，中局 50–67k nps',
-    },
-    'evalinc': {
-        'label': 'S2 合并加速版（最快）',
-        'module': 'mini_chess_cy_s2_r6',
-        'note': '位掩码攻击图 + 纯吃子生成 + 增量评估 + 零分配走法 + 搜索层微优化 + per-ply 走法缓冲(R1) + 搜索循环下沉 C(R2) + 状态 C 结构化(R3) + 合法性过滤/check 测试 C 核(R4) + 搜索热路径 C 级 make/undo + killer/history C 数组 + code 索引 Zobrist(R5) + C 级判重表(R6)，vs r5 直接同体 A/B 再提速 ~6-11%（P00 median 1.059x，P00 ~770-806k nps）',
-    },
+    eid: {'label': spec['label'], 'module': spec['module'], 'note': spec['note']}
+    for eid, spec in ER.ENGINES.items() if eid in ENGINE_IDS
 }
 
 _CACHE = {}
@@ -41,14 +35,13 @@ _CACHE = {}
 def _load_class(engine_id):
     if engine_id in _CACHE:
         return _CACHE[engine_id]
-    if engine_id not in ENGINE_META:
-        raise ValueError('unknown engine_id: %r' % (engine_id,))
-    meta = ENGINE_META[engine_id]
-    name = meta['module']
-    if engine_id == 'evalinc':
-        # pyd lives in exp_bb/s2; its PyInit name must match the file stem.
-        if S2_DIR not in sys.path:
-            sys.path.insert(0, S2_DIR)
+    # 未知 id 立刻报错，绝不静默当成别的引擎
+    eid = ER.normalize(engine_id)
+    name = ER.module_of(eid)
+    extra_dir = ER.extra_path(eid)
+    if extra_dir and extra_dir not in sys.path:
+        # pyd lives in engines/s2; its PyInit name must match the file stem.
+        sys.path.insert(0, extra_dir)
     try:
         mod = importlib.import_module(name)
     except Exception as exc:
@@ -56,7 +49,7 @@ def _load_class(engine_id):
     cls = getattr(mod, 'ChineseChess', None)
     if cls is None:
         raise RuntimeError('%s has no ChineseChess' % name)
-    _CACHE[engine_id] = cls
+    _CACHE[eid] = cls
     return cls
 
 

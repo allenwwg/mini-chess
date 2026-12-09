@@ -36,6 +36,52 @@ def check_module(module_name, package_name=None):
         print(f"  Install with: pip install {package_name}")
         return False
 
+def check_optional_modules(modules):
+    """Optional extras: report only, never a hard failure."""
+    print("Checking optional packages:")
+    for module_name, pip_name in modules:
+        try:
+            __import__(module_name)
+            print(f"  (ok)   {pip_name}")
+        except ImportError:
+            print(f"  (miss) {pip_name}  -- pip install {pip_name}")
+    print()
+
+
+def check_engines():
+    """每个引擎变体能否 import（对应 CHESS_ENGINE 的取值）。
+
+    只有 `py` 是必选的；`cy` / `evalinc` 需要先编译，缺失时给出编译命令。
+    """
+    import importlib
+
+    try:
+        import engine_registry as ER
+    except ImportError:
+        print("engine_registry.py not found - cannot check engines.")
+        return False
+
+    print("Checking engine variants (CHESS_ENGINE):")
+    ok = True
+    build_hint = {'cy': 'cython', 'evalinc': 'r6'}
+    for engine_id in ER.ENGINE_IDS:
+        spec = ER.ENGINES[engine_id]
+        extra = ER.extra_path(engine_id)
+        if extra and extra not in sys.path:
+            sys.path.insert(0, extra)
+        try:
+            importlib.import_module(spec['module'])
+            print(f"  (ok)   {engine_id:<8} {spec['module']}")
+        except Exception as exc:
+            ok = ok and engine_id == 'py'
+            print(f"  (miss) {engine_id:<8} {spec['module']}: {exc}")
+            hint = build_hint.get(engine_id)
+            if hint:
+                print(f"           build it with: python scripts/build.py {hint}")
+    print()
+    return ok
+
+
 def main():
     print("=" * 60)
     print("Checking Prerequisites for Chinese Chess Server")
@@ -70,6 +116,16 @@ def main():
         else:
             print(f"✗ {filename} is MISSING")
             results.append(False)
+    print()
+
+    # 引擎变体：py 必选，cy / evalinc 需先编译
+    results.append(check_engines())
+
+    check_optional_modules([
+        ('pytest', 'pytest'),
+        ('requests', 'requests'),
+        ('Cython', 'Cython'),
+    ])
 
     print()
     print("=" * 60)

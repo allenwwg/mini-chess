@@ -3,6 +3,9 @@
 import os
 import sys
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
 if hasattr(sys.stdout, 'reconfigure'):
     try:
         sys.stdout.reconfigure(errors='replace')
@@ -12,7 +15,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 from endgame_book import EndgameBook, board_to_fen
 from mini_chess import ChineseChess
 
-CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'egtb_cache.json')
+CACHE = os.path.join(ROOT, 'data', 'egtb_cache.json')
 
 
 def run(name, fn):
@@ -55,13 +58,12 @@ def test_fen_reversed_rows():
 
 def test_local_backend():
     """本地 Felicity 后端 (离线): 用独立缓存确保走本地而非旧缓存"""
-    cache = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         'data', 'egtb_cache_local_test.json')
+    cache = os.path.join(ROOT, 'data', 'egtb_cache_local_test.json')
     if os.path.exists(cache):
         os.remove(cache)
     eb = EndgameBook(cache_path=cache, timeout=2)
     if not eb.local_ok:
-        print('  [SKIP] 本地探测程序未编译 (运行 build_egtb.bat)')
+        print('  [SKIP] 本地探测程序未编译 (运行 python scripts/build.py egtb)')
         return
     g = ChineseChess()
     setup_rook_endgame(g)
@@ -74,8 +76,7 @@ def test_local_backend():
 
 def test_cdb_query():
     """残局库查询车杀将残局 (本地 Felicity 优先, 返回最优杀着 e2d2)"""
-    cache = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         'data', 'egtb_cache_query_test.json')
+    cache = os.path.join(ROOT, 'data', 'egtb_cache_query_test.json')
     if os.path.exists(cache):
         os.remove(cache)
     eb = EndgameBook(cache_path=cache, timeout=3)
@@ -88,8 +89,7 @@ def test_cdb_query():
 
 
 def test_probe_legal():
-    cache = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         'data', 'egtb_cache_probe_test.json')
+    cache = os.path.join(ROOT, 'data', 'egtb_cache_probe_test.json')
     if os.path.exists(cache):
         os.remove(cache)
     eb = EndgameBook(cache_path=cache, timeout=3)

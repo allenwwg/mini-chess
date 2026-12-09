@@ -1,6 +1,7 @@
 from flask import Flask, jsonify, request, send_from_directory, g
 from flask_cors import CORS
 import engine_pool
+import engine_registry
 import copy
 import os
 import sys
@@ -19,6 +20,12 @@ CORS(app)
 
 DEFAULT_SEARCH_DEPTH = 12
 DEFAULT_THINKING_TIME = 5.0
+
+# 默认引擎：CHESS_ENGINE 未设置时取 engine_registry.DEFAULT_ENGINE_ID；
+# 设置了但取值不认识 -> 启动即报错，绝不静默换成别的引擎（旧行为会让脚本名
+# 与实际引擎不符，例如 start_server_cpython.bat 实际跑的是 evalinc）。
+DEFAULT_ENGINE_ID = engine_registry.from_env(
+    default=engine_registry.DEFAULT_ENGINE_ID)
 
 # ===== 多用户会话管理 =====
 _sessions = {}
@@ -42,13 +49,10 @@ def _get_or_create_session():
             _sessions[sid]['created'] = time.time()
             return sid, _sessions[sid]
         sid = sid or uuid.uuid4().hex
-        engine_id = os.environ.get('CHESS_ENGINE', '').strip().lower()
-        if engine_id not in engine_pool.ENGINE_IDS:
-            engine_id = 'evalinc'
-        game_obj = engine_pool.new_game(engine_id, DEFAULT_SEARCH_DEPTH, DEFAULT_THINKING_TIME)
+        game_obj = engine_pool.new_game(DEFAULT_ENGINE_ID, DEFAULT_SEARCH_DEPTH, DEFAULT_THINKING_TIME)
         sess = {
             'game': game_obj,
-            'engine': engine_id,
+            'engine': DEFAULT_ENGINE_ID,
             'lock': threading.Lock(),
             'created': time.time(),
         }
@@ -177,8 +181,10 @@ def list_engines():
 def switch_engine():
     data = request.json or {}
     engine_id = data.get('engine_id')
-    if engine_id not in engine_pool.ENGINE_IDS:
-        return jsonify({'success': False, 'error': 'unknown engine_id'}), 400
+    try:
+        engine_id = engine_registry.normalize(engine_id)
+    except engine_registry.UnknownEngineError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
     if engine_id == g.engine:
         return jsonify({'success': True, 'message': 'already active', **board_to_json()})
     try:

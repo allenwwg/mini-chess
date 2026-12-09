@@ -3,6 +3,8 @@
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 if hasattr(sys.stdout, 'reconfigure'):
     try:
         sys.stdout.reconfigure(errors='replace')
@@ -13,7 +15,7 @@ from cn_notation import move_to_cn, cn_to_move, extract_moves, normalize_cn
 from pro_opening_book import ProOpeningBook
 from mini_chess import ChineseChess
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # 《自出洞来无敌手》“来”字第五局前 27 手：ICCS 与中文一一对应
 ICCS = ['b2e2', 'b7e7', 'b0c2', 'b9c7', 'a0a1', 'h7f7', 'a1f1', 'd9e8',

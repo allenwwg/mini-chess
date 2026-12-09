@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """职业开局库接入测试（不依赖 Flask/服务器）"""
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 if hasattr(sys.stdout, 'reconfigure'):
     try:

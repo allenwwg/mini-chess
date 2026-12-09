@@ -15,7 +15,7 @@ if hasattr(sys.stdout, 'reconfigure'):
     except (ValueError, OSError):
         pass
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def test_uci():
     """Test UCI interface"""
@@ -34,7 +34,7 @@ def test_uci():
         stderr=subprocess.PIPE,
         text=True,
         bufsize=1,
-        cwd=HERE
+        cwd=ROOT
     )
 
     def send_cmd(cmd):
@@ -128,7 +128,7 @@ def test_uci():
             print("\nTo use in a Chess GUI:")
             print("1. Download Cute Chess or Arena")
             print("2. Add engine with command:")
-            print(f"   python {sys.executable} {os.path.join(HERE, 'uci_interface.py')}")
+            print(f"   python {sys.executable} {os.path.join(ROOT, 'uci_interface.py')}")
             print("3. Play games!")
 
     except Exception as e:

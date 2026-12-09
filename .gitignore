@@ -2,6 +2,8 @@ _deps/
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
+.venv/
 
 # Pikafish 引擎与 NNUE 权重（大二进制，需单独下载）
 pikafish/
@@ -27,6 +29,9 @@ _diag_*.py
 _commit_msg.txt
 # tools/ 下所有 _ 前缀的一次性诊断/排查脚本（可复用基础设施已单独入库）
 tools/_*
+
+# 本机专属配置（解释器路径等），不入库
+scripts/_local.bat
 
 # 编辑器/系统
 .DS_Store

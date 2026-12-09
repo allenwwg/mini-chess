@@ -12,7 +12,7 @@ longcheck_state bug that scanned the whole move history from move 1).
 
 Run with the Python 3.12 interpreter that can import mini_chess_cy_s2_r6
 (e.g. e:/works/stocker/.venv/Scripts/python.exe; the cp312 pyd lives in
-exp_bb/s2 which this script puts on sys.path).
+engines/s2 which this script puts on sys.path).
 Outputs: diag_longcheck_ref.json, diag_longcheck_ref.out (ASCII).
 """
 import json
@@ -22,7 +22,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, 'exp_bb', 's2'))
+sys.path.insert(0, os.path.join(ROOT, 'engines', 's2'))
 from mini_chess_cy_s2_r6 import ChineseChess as R6
 
 CYCLE = [(0, 3, 0, 4), (9, 4, 9, 3), (0, 4, 0, 3), (9, 3, 9, 4)]

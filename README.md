@@ -11,7 +11,7 @@ This will check if you have all required packages installed.
 
 ### Step 2: Install Required Packages (if needed)
 ```bash
-pip install flask flask-cors
+pip install -r requirements.txt
 ```
 
 ### Step 3: Start the Server
@@ -29,16 +29,22 @@ Server running at http://localhost:5000
 
 ### Production engine modes
 
-Three engine variants are kept and selected by `CHESS_ENGINE`:
+Engines are selected with `CHESS_ENGINE`. The canonical ids and their modules live in
+**`engine_registry.py`** (single source of truth); the old spellings still work as aliases.
 
-| `CHESS_ENGINE` | Runtime | Engine module | Launcher |
+| `CHESS_ENGINE` | Engine module | Runtime | Where it lives |
 |---|---|---|---|
-| `cpython` | CPython 3.12 | `mini_chess.py` | `start_server_cpython.bat` / `start_uci_cpython.bat` |
-| `cython` | CPython 3.12 | `mini_chess_cy.pyd` | `start_server_cython.bat` / `start_uci_cython.bat` |
-| `pypy` | PyPy 3.11 | `mini_chess.py` | `start_uci_pypy.bat` / `show_board.bat` |
+| `py` | `mini_chess.py` | CPython or PyPy | repo root |
+| `cy` | `mini_chess_cy*.pyd` | CPython | repo root — build with `python scripts/build.py cython` |
+| `evalinc` | `mini_chess_cy_s2_r6*.pyd` | CPython | `engines/s2/` — build with `python scripts/build.py r6` |
+| `auto` | resolved at start | PyPy → `py`, CPython → `cy` | process entrypoints only |
 
-`start_server.bat` uses CPython Flask and defaults to `CHESS_ENGINE=evalinc`.
-The UCI `id name` and `/api/board` response include the active engine label.
+Aliases: `cpython`/`python`/`pure`/`pypy` → `py`, `cython`/`compiled` → `cy`,
+`r6`/`s2` → `evalinc`.
+
+An **invalid value raises** instead of silently falling back to another engine.
+`scripts/start_server.bat` defaults to `evalinc` and uses CPython Flask;
+the UCI `id name` and `/api/board` response include the active engine label.
 
 ### Web UI engine menu
 
@@ -50,11 +56,13 @@ The browser menu (right panel) offers three engines, from slowest to fastest:
 | Cython 生产版 | `cy` | Original compiled production build (~50–67k nps midgame) |
 | S2 合并加速版（最快） | `evalinc` | All S2 speedups merged: bitmask attack map, capture-only quiescence, incremental eval, zero-allocation movegen, search-layer micro-opts (srcopt), per-ply move buffers (R1), C-level search core (R2), C-level eval/repetition core (R3), C-level legality filter + check-test cores (R4), C-level make/undo on search hot path + C killer/history arrays + code-indexed Zobrist (R5) (measured ~615–714k nps P00; ~7.2x CY middlegame same-body pairs) |
 
-Historical S2 checkpoints (m2bc / bmatk / caponly / evalinc-before-merge / evalmerged / fastgen)
-remain under `exp_bb/s2/` as gated provenance but are no longer shown in the menu.
+The production `evalinc` engine lives in **`engines/s2/`** (source + build script).
+Historical S2 checkpoints (m2bc / bmatk / caponly / evalinc-before-merge / evalmerged /
+fastgen) remain under `exp_bb/s2/` as gated provenance — they are experiment archives,
+not production, and are no longer shown in the menu.
 
 The menu keeps the current position when switching. `evalinc` is the default;
-restart `start_server.bat` after changing engines in code.
+restart `scripts/start_server.bat` after changing engines in code.
 
 ### Step 4: Open the Game
 Open `index.html` in your web browser:
@@ -64,7 +72,7 @@ Open `index.html` in your web browser:
 ### Step 5: Test the Server (Optional)
 In a new terminal, while the server is running:
 ```bash
-python test_server.py
+python tests/test_server.py
 ```
 
 ## 🎮 How to Play
@@ -111,14 +119,23 @@ pip install flask flask-cors
 
 ```
 chess/
-├── mini_chess.py           # Chess engine with AI
+├── mini_chess.py           # engine, pure-Python truth source
+├── engine_registry.py      # CHESS_ENGINE ids / modules / paths (single source)
+├── engine_pool.py          # runtime engine pool + board-state migration (Web UI)
+├── engine_selector.py      # bind ONE engine at process start (UCI / CLI)
 ├── chess_server.py         # Flask REST API server
-├── index.html              # Web UI
-├── opening_book.py         # Opening book for better play
-├── check_prerequisites.py  # Check if ready to run
-├── test_integration.py     # Test chess engine
-├── test_server.py          # Test server API
-└── README.md               # This file
+├── index.html / study.html # Web UI / study page
+├── opening_book.py  pro_opening_book.py  classic_book.py  endgame_book.py
+├── check_prerequisites.py  # environment / engine availability check
+├── engines/s2/             # production R6 Cython engine (source + build.py)
+├── scripts/                # launchers, _env.bat, build.py (unified build entry)
+├── tests/                  # pytest suite
+├── docs/                   # deploy docs; docs/archive/ = old session summaries
+├── wasm/                   # WASM engine (C sources + zig build)
+├── egtb_src/               # C++ endgame tablebase prober
+├── video_factory/          # standalone commentary-video pipeline
+├── exp_bb/                 # experiment archives (NOT production)
+└── tools/                  # one-off diagnostics & benchmarks (mostly git-ignored)
 ```
 
 ## 🚀 Features
@@ -150,7 +167,7 @@ chess/
 
 ### Test Chess Engine Only
 ```bash
-python test_integration.py
+python -m pytest tests/test_integration.py
 ```
 
 This tests:
@@ -163,10 +180,15 @@ This tests:
 ### Test Server API
 ```bash
 # Terminal 1: Start server
-python chess_server.py
+scripts/start_server.bat
 
 # Terminal 2: Run tests
-python test_server.py
+python tests/test_server.py
+```
+
+### Run the whole suite
+```bash
+python -m pytest            # see pytest.ini for what is excluded by default
 ```
 
 This tests:
@@ -238,7 +260,7 @@ a clear strength gap to a top NNUE engine.
 Five search fixes are behind switches in `mini_chess.py` (all default-on, set a
 switch to `False` to restore old behavior): `fix_nmp_min_window`,
 `use_root_best_ordering`, `progressive_aspiration`, `unify_mate_ply`,
-`clear_tt_on_new_game`. Regression: `python test_search_enhance.py` (7 tests).
+`clear_tt_on_new_game`. Regression: `python -m pytest tests/test_search_enhance.py` (7 tests).
 
 Isolated A/B (`tools/ab_search_enhance.py`, 200 games, 200ms/move, randomized
 openings, same code with only the switches toggled, each step resets caches like

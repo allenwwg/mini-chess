@@ -5,6 +5,9 @@ import os
 import sys
 import tempfile
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
 if hasattr(sys.stdout, 'reconfigure'):
     try:
         sys.stdout.reconfigure(errors='replace')
@@ -13,7 +16,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 from classic_book import ClassicBook, parse_iccs, is_iccs
 from pro_opening_book import ProOpeningBook
-from mini_chess import ChineseChess
+from mini_chess import ChineseChess, _get_classic_book
 
 
 def run(name, fn):
@@ -112,8 +115,10 @@ def test_add_line_and_save():
 
 def test_engine_default_off():
     g = ChineseChess()
-    assert g.classic_book is not None
+    # 0e984f7 起古谱库改进程级懒加载单例：构造时不加载，首次启用才加载。
+    # 因此"默认关闭"用 use_classic_book + 搜索来源断言，而不是 classic_book 非 None。
     assert g.use_classic_book is False, '古谱库必须默认关闭'
+    assert g.classic_book is None, '古谱库懒加载，首次启用前不应已加载'
     m = g.iterative_deepening_search()
     assert m in g.get_all_legal_moves()
     assert g.last_search_stats['source'] != 'classic_book', g.last_search_stats
@@ -121,7 +126,11 @@ def test_engine_default_off():
 
 def test_engine_on_follows_line():
     g = ChineseChess()
-    b = g.classic_book
+    # 引擎不再在构造时持有古谱库；取懒加载单例并预先挂上（引擎见到非 None
+    # 就跳过自行加载），其余断言口径不变。
+    b = _get_classic_book()
+    assert b.loaded, 'data/classic_book.json 加载失败'
+    g.classic_book = b
     b.lines = [dict(b.lines[0])]
     b.lines[0]['moves'] = ['b2e2', 'b9c7', 'b0c2']
     b._rebuild()
@@ -138,8 +147,7 @@ def test_engine_on_follows_line():
 
 
 def test_load_master_book():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        'data', 'master_book.json')
+    path = os.path.join(ROOT, 'data', 'master_book.json')
     if not os.path.exists(path):
         print('  skip: master_book.json 未生成')
         return

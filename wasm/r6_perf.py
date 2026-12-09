@@ -4,7 +4,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, 'exp_bb', 's2'))
+sys.path.insert(0, os.path.join(ROOT, 'engines', 's2'))
 
 from mini_chess import ChineseChess as PY
 from mini_chess_cy import ChineseChess as CY
