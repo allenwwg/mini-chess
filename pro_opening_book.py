@@ -19,6 +19,13 @@ import random
 # SystemRandom 不受 seed() 影响，保证每局开局真正不同。
 _SRNG = random.SystemRandom()
 
+# 进程级解析缓存：book_tree.json(~5MB/51k 局面) 解析一次 ~30-80ms，而每个新会话、
+# 每次"新游戏"、每次复盘(/api/history)都会构造一个引擎实例并重新解析。开局库
+# 是只读共享数据（所有调用方只做 .get，不改动），按 (绝对路径, mtime) 缓存即可；
+# 文件被替换/更新时 mtime 变化自动失效重载。编译版引擎(pyx)经同一模块导入，
+# 无需重编即可受益。
+_BOOK_CACHE = {}
+
 
 class ProOpeningBook:
     DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -34,16 +41,29 @@ class ProOpeningBook:
         if not os.path.exists(self.path):
             print(f"[pro_book] 开局库文件不存在: {self.path}")
             return
+        key = os.path.abspath(self.path)
+        try:
+            mtime = os.path.getmtime(key)
+        except OSError:
+            mtime = None
+        hit = _BOOK_CACHE.get(key)
+        if hit is not None and hit[0] == mtime:
+            self.book = hit[1]
+            self.loaded = bool(self.book)
+            return
         try:
             with open(self.path, encoding='utf-8') as f:
-                self.book = json.load(f)
-            self.loaded = bool(self.book)
-            if self.loaded:
-                print(f"[pro_book] 已加载 {len(self.book)} 个局面")
+                book = json.load(f)
         except Exception as exc:
             print(f"[pro_book] 加载失败: {exc}")
             self.book = {}
             self.loaded = False
+            return
+        _BOOK_CACHE[key] = (mtime, book)
+        self.book = book
+        self.loaded = bool(book)
+        if self.loaded:
+            print(f"[pro_book] 已加载 {len(book)} 个局面")
 
     @staticmethod
     def engine_to_uci(move):

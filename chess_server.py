@@ -595,7 +595,24 @@ def book_line_detail():
     })
 
 
+def _prewarm_engine():
+    """后台预热：提前完成引擎模块导入 + 首个游戏对象构造。
+
+    冷启动成本（pyd 导入 ~0.6s + 开局库解析等 ~0.15s）原本落在第一个
+    /api/board 请求上，用户感知为"打开页面后棋盘迟迟不出来"。预热后
+    服务就绪即可服务，首个请求直接命中缓存的类。失败只打印不致命
+    （运行期首次请求仍会按需加载）。"""
+    try:
+        engine_pool.new_game(DEFAULT_ENGINE_ID, DEFAULT_SEARCH_DEPTH,
+                             DEFAULT_THINKING_TIME)
+        print("engine prewarm done: %s" % DEFAULT_ENGINE_ID)
+    except Exception as exc:
+        print("engine prewarm failed: %s" % exc)
+
+
 if __name__ == '__main__':
+    # 预热线程先于 app.run 启动；debug reloader 下父/子进程各跑一次，无害
+    threading.Thread(target=_prewarm_engine, daemon=True).start()
     port = int(os.environ.get('CHESS_PORT', '5000'))
     debug = os.environ.get('CHESS_DEBUG', '1').strip().lower() in ('1', 'true', 'yes')
     print("Starting Chinese Chess Server...")

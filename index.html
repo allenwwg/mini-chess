@@ -797,6 +797,7 @@
             : (location.pathname.replace(/\/$/, '') + '/api');
 
         let gameState = null;
+        let gameStateSynthetic = false;  // true=占位首帧（引擎未就绪），禁止落子
         let selectedPiece = null;
         let legalMoves = [];
         let lastAnimatedMove = null;  // 上次播放落子动画的 last_move，避免重复播放
@@ -817,6 +818,14 @@
             'k': '将', 'a': '士', 'b': '象', 'r': '車', 'h': '馬', 'c': '砲', 'p': '卒',
             '.': ''
         };
+
+        // 静态初始局面（row 0 = 红方底线，与服务器/引擎约定一致）。
+        // 仅用于引擎就绪前的首帧渲染：页面一打开棋盘立即可见，
+        // fetchBoard 返回真实状态后无缝覆盖（渲染器按文本 diff，无闪烁）。
+        const INITIAL_BOARD = [
+            'RHBAKABHR', '.........', '.C.....C.', 'P.P.P.P.P', '.........',
+            '.........', 'p.p.p.p.p', '.c.....c.', '.........', 'rhbakabhr'
+        ].map(r => r.split(''));
 
         // Initialize board
         function initBoard() {
@@ -853,6 +862,15 @@
             svgContent += `<text x="280" y="255" font-size="24" font-weight="bold" fill="#8b4513" opacity="0.3">汉界</text>`;
 
             svg.innerHTML = svgContent;
+
+            // 首帧：先用静态初始局面把棋盘子画出来（引擎/WASM 还在初始化），
+            // 用户立刻看到棋盘；fetchBoard 返回真实状态后覆盖。
+            gameState = {
+                board: INITIAL_BOARD, current_player: 'red',
+                last_move: null, game_over: false, move_history: []
+            };
+            gameStateSynthetic = true;
+            renderBoard();
 
             fetchBoard();
         }
@@ -895,6 +913,7 @@
             try {
                 const response = await fetch(`${API_BASE}/board`);
                 gameState = await response.json();
+                gameStateSynthetic = false;
                 const sel = document.getElementById('engine-select');
                 if (sel && gameState.engine_id) {
                     sel.value = gameState.engine_id;
@@ -1013,7 +1032,8 @@
         async function handleBoardClick(row, col, event) {
             if (event) event.stopPropagation();
             if (reviewing) return;  // 复盘模式禁止落子
-            if (!gameState || gameState.game_over) return;
+            // 占位首帧（引擎未就绪）不接受落子，避免对未初始化引擎发请求
+            if (!gameState || gameStateSynthetic || gameState.game_over) return;
 
             // 1) 若已选中棋子且点击的是合法落点 -> 走棋（含吃子），无论目标格有无棋子
             if (selectedPiece) {
