@@ -8,7 +8,9 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(errors='replace')
 
 API = 'https://api.github.com/repos/leedavid/FelicityEgtb/contents/'
-DEST = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'egtb_src')
+# 脚本位于 egtb_src/，目标就是同目录，故多上溯一层再拼回
+DEST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    'egtb_src')
 
 
 def api(path):

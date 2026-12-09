@@ -13,7 +13,9 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(errors='replace')
 
 API = 'https://api.github.com/repos/leedavid/FelicityEgtb/contents/egtb/1?ref=master'
-DEST = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'egtb')
+# 脚本位于 egtb_src/，data/ 在仓库根，故多上溯一层
+DEST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    'data', 'egtb')
 
 
 def fetch_json(url, timeout=20):
