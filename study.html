@@ -240,11 +240,31 @@
         background: #2b5fa8; color: #fff; font-size: 12px; margin: 6px 6px 0 0;
     }
     .quiz-panel button:hover { background: #356fc0; }
+
+    /* ===== 移动端 / 平板：纵向堆叠，棋盘优先，侧栏在下；
+       格子同时受视口宽度约束，避免 340px 侧栏把棋盘挤没 ===== */
+    @media (max-width: 900px) {
+        :root {
+            --cell: min(clamp(30px, calc((100vh - 190px) / 10), 54px),
+                        calc((100vw - 84px) / 9));
+        }
+        .layout { flex-direction: column; height: auto; min-height: calc(100vh - 49px); }
+        .main { order: -1; overflow-y: visible; padding: 10px; }
+        .sidebar {
+            width: 100%; min-width: 0; order: 0;
+            border-right: none; border-top: 1px solid #2c3547;
+            max-height: 70vh;
+        }
+        .catalog { max-height: 32vh; }
+        .controls, .quizbar { flex-wrap: wrap; }
+        .movelist { max-height: 40vh; }
+    }
 </style>
 </head>
 <body>
 <header>
-    <a href="/">← 返回对局</a>
+    <!-- 相对路径：子路径部署(/chess/)下返回上一层目录而非站点根 -->
+    <a href=".">← 返回对局</a>
     <h1>📖 谱子学习</h1>
     <div class="stat" id="stat">加载中…</div>
 </header>
@@ -316,6 +336,15 @@
 </div>
 
 <script>
+// 同源相对 API 基址：本页始终由 chess_server 同源提供，
+// 直接用「当前目录 + api」，天然兼容任意端口与子路径部署（如 /chess/）。
+// 注意本页 URL 以文件名结尾（/chess/study.html 或 /chess/study），
+// 故剥掉最后一段而非仅去掉尾部斜杠。
+// 仅 file:// 直开时回退到 Flask 默认端口。
+const API_BASE = location.protocol === 'file:'
+    ? 'http://localhost:5000/api'
+    : location.pathname.replace(/[^/]*$/, '') + 'api';
+
 // 棋子字形与 index.html 保持一致
 const pieceNames = {
     'K': '帅', 'A': '仕', 'B': '相', 'R': '车', 'H': '马', 'C': '炮', 'P': '兵',
@@ -589,7 +618,7 @@ async function quizBatchStart() {
     if (!key) return alert('请先选择一本棋书（右侧下拉框）');
     const n = Math.min(50, Math.max(1,
         parseInt(document.getElementById('quizN').value, 10) || 10));
-    const d = await fetchJson('/api/book/lines?' +
+    const d = await fetchJson(API_BASE + '/book/lines?' +
         new URLSearchParams({ group: key, random_n: n }).toString());
     if (!d.batch || !d.batch.length) return alert('该目录下没有可抽的谱路');
     batch = { queue: d.batch, idx: 0, results: [] };
@@ -852,7 +881,7 @@ async function fetchLines(reset) {
         q: document.getElementById('q').value.trim(),
         sort: document.getElementById('sort').value,
     });
-    const d = await fetchJson('/api/book/lines?' + p.toString());
+    const d = await fetchJson(API_BASE + '/book/lines?' + p.toString());
     total = d.total; pages = d.pages;
     const list = document.getElementById('list');
     list.innerHTML = '';
@@ -889,7 +918,7 @@ function esc(s) {
 }
 
 async function openLine(index) {
-    const d = await fetchJson('/api/book/line?index=' + index);
+    const d = await fetchJson(API_BASE + '/book/line?index=' + index);
     if (!d.success) return alert(d.error);
     if (quiz) quizExit();
     line = d.line;
@@ -918,7 +947,7 @@ document.getElementById('random').onclick = async () => {
     const p = new URLSearchParams({ random: 1, group: group,
         type: document.getElementById('type').value,
         q: document.getElementById('q').value.trim() });
-    const d = await fetchJson('/api/book/lines?' + p.toString());
+    const d = await fetchJson(API_BASE + '/book/lines?' + p.toString());
     if (d.random) openLine(d.random.index);
 };
 document.getElementById('quizToggle').onclick = () => {
@@ -1023,15 +1052,25 @@ async function fetchJson(url, tries) {
     }
 }
 (async function init() {
-    const [s, cat] = await Promise.all([
-        fetchJson('/api/book/stats'),
-        fetchJson('/api/book/categories'),
-    ]);
-    document.getElementById('stat').textContent =
-        s.total.toLocaleString() + ' 条谱路 · ' + s.endgame.toLocaleString() + ' 个残局/排局';
-    renderCatalog(cat);
-    populateBooks(cat.groups);
-    fetchLines(true);
+    try {
+        const [s, cat] = await Promise.all([
+            fetchJson(API_BASE + '/book/stats'),
+            fetchJson(API_BASE + '/book/categories'),
+        ]);
+        document.getElementById('stat').textContent =
+            s.total.toLocaleString() + ' 条谱路 · ' + s.endgame.toLocaleString() + ' 个残局/排局';
+        renderCatalog(cat);
+        populateBooks(cat.groups);
+        fetchLines(true);
+    } catch (e) {
+        // 后端不可达时给出明确提示，而不是一直停在"加载中…"
+        document.getElementById('stat').textContent = '⚠ 无法连接棋谱服务，请确认 chess_server 已启动';
+        document.getElementById('list').innerHTML =
+            '<div style="padding:16px;color:#8b95a7;font-size:13px;">' +
+            '谱库接口加载失败：' + esc(String(e && e.message || e)) + '<br><br>' +
+            '本页依赖后端棋谱服务（chess_server.py，默认端口 5000）。' +
+            '若已启动仍失败，请检查网络或端口。</div>';
+    }
 })();
 </script>
 </body>

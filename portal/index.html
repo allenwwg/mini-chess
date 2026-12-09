@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2v2.ai — 来一局</title>
+    <meta name="description" content="2v2.ai 游戏入口：中国象棋在线对弈，人机对战、自动对弈与复盘。浏览器本地引擎，无需登录。">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="2v2.ai — 来一局">
+    <meta property="og:description" content="中国象棋已上线：人机对战、自动对弈、职业开局库，天天象棋规则对齐。">
+    <meta property="og:url" content="https://2v2.ai/">
+    <meta name="twitter:card" content="summary">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%238b4513'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='white'%3E%E5%B8%A5%3C/text%3E%3C/svg%3E">
+    <style>
+        :root { color-scheme: light; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: #333;
+            padding: 0 16px 40px;
+        }
+        .wrap { max-width: 1040px; margin: 0 auto; }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 22px 0 10px;
+            color: #fff;
+        }
+        .brand { font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+        .brand span { opacity: .75; font-weight: 400; font-size: 14px; margin-left: 10px; }
+        .health {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            background: rgba(255,255,255,.16);
+            padding: 6px 12px;
+            border-radius: 999px;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: #adb5bd; }
+        .dot.ok { background: #51cf66; box-shadow: 0 0 0 3px rgba(81,207,102,.2); }
+
+        .hero { text-align: center; color: #fff; padding: 44px 0 34px; }
+        .hero h1 { font-size: clamp(30px, 5vw, 46px); margin-bottom: 10px; }
+        .hero p { font-size: 15px; opacity: .85; line-height: 1.7; }
+
+        .section-title { color: #fff; font-size: 15px; margin: 0 0 12px 2px; opacity: .9; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+            gap: 16px;
+        }
+        .card {
+            background: #fff;
+            border-radius: 16px;
+            padding: 22px;
+            box-shadow: 0 12px 32px rgba(0,0,0,.18);
+            display: flex;
+            flex-direction: column;
+            min-height: 216px;
+            transition: transform .15s ease, box-shadow .15s ease;
+        }
+        .card:not(.soon):hover {
+            transform: translateY(-3px);
+            box-shadow: 0 18px 40px rgba(0,0,0,.26);
+        }
+        .card.soon { background: rgba(255,255,255,.88); }
+        .card-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+        .icon {
+            width: 44px; height: 44px; flex: 0 0 auto;
+            border-radius: 12px;
+            display: grid; place-items: center;
+            font-size: 24px;
+            background: var(--tint, #f1f3f5);
+        }
+        .card h2 { font-size: 18px; }
+        .card .en { font-size: 11px; color: #868e96; margin-top: 2px; }
+        .badge {
+            margin-left: auto; flex: 0 0 auto;
+            font-size: 11px; padding: 3px 9px; border-radius: 999px;
+            background: #e6fcf5; color: #087f5b;
+        }
+        .badge.soon { background: #f1f3f5; color: #868e96; }
+        .desc { font-size: 13px; line-height: 1.7; color: #495057; flex: 1; }
+        .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 16px; }
+        .tag { font-size: 11px; color: #495057; background: #f1f3f5; padding: 3px 8px; border-radius: 6px; }
+        .actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+        .btn {
+            display: inline-block; text-decoration: none;
+            background: #5f3dc4; color: #fff;
+            font-size: 13px; font-weight: 600;
+            padding: 9px 18px; border-radius: 9px;
+        }
+        .btn:hover { background: #4c1d95; }
+        .btn.disabled { background: #adb5bd; pointer-events: none; }
+        .link { font-size: 12px; color: #5f3dc4; text-decoration: none; }
+        .link:hover { text-decoration: underline; }
+
+        .features {
+            margin-top: 30px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
+        }
+        .feature {
+            background: rgba(255,255,255,.14);
+            border: 1px solid rgba(255,255,255,.2);
+            border-radius: 12px;
+            padding: 14px 16px;
+            color: #fff;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+        .feature b { display: block; font-size: 14px; margin-bottom: 3px; }
+
+        footer {
+            text-align: center;
+            color: rgba(255,255,255,.7);
+            font-size: 12px;
+            padding-top: 30px;
+        }
+        footer a { color: #fff; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <header>
+            <div class="brand">2v2.ai <span>游戏入口</span></div>
+            <div class="health"><span class="dot" id="health-dot"></span><span id="health-text">检测中…</span></div>
+        </header>
+
+        <div class="hero">
+            <h1>来一局？</h1>
+            <p>打开浏览器就能玩。无需登录，AI 在本地计算，规则与天天象棋对齐。</p>
+        </div>
+
+        <p class="section-title">游戏列表</p>
+        <div class="grid" id="game-grid"></div>
+
+        <div class="features">
+            <div class="feature"><b>⚡ 即开即玩</b>无需注册，点开卡片直接开局。</div>
+            <div class="feature"><b>🧠 本地引擎</b>AI 在浏览器运行，服务器零负载。</div>
+            <div class="feature"><b>📜 规则透明</b>胜负与长将判定均有说明可查。</div>
+        </div>
+
+        <footer>
+            <a href="/health">/health</a> · 服务状态 · 本站持续添加新游戏
+        </footer>
+    </div>
+
+    <script>
+        /* 新增游戏只需在这里追加一项：
+           { id, name, en, desc, href, rulesHref, status: 'live'|'soon',
+             icon, tint, tags: [...] }
+           status='soon' 时 href 不会生成可点击按钮。 */
+        const GAMES = [
+            {
+                id: 'chess',
+                name: '中国象棋',
+                en: 'Chinese Chess',
+                desc: '人机对战、自动对弈、悔棋与复盘；WASM R6 引擎，职业开局库 + 残局库，长将规则按天天象棋口径实现。',
+                href: '/chess/',
+                rulesHref: '/chess/#rules',
+                status: 'live',
+                icon: '♟',
+                tint: '#f3e9dc',
+                tags: ['人机对战', '自动对弈', '复盘', 'WASM R6']
+            },
+            {
+                id: 'duel',
+                name: '双人对战',
+                en: 'Player vs Player',
+                desc: '同一设备轮流走子，或在线匹配真人对手。规划中。',
+                status: 'soon',
+                icon: '⚔',
+                tint: '#e9ecef',
+                tags: ['规划中']
+            },
+            {
+                id: 'more',
+                name: '更多游戏',
+                en: 'Coming Soon',
+                desc: '这里会陆续上架新游戏。有想法？欢迎提出。',
+                status: 'soon',
+                icon: '✦',
+                tint: '#e9ecef',
+                tags: ['敬请期待']
+            }
+        ];
+
+        const grid = document.getElementById('game-grid');
+        for (const g of GAMES) {
+            const live = g.status === 'live';
+            const card = document.createElement('div');
+            card.className = 'card' + (live ? '' : ' soon');
+            card.innerHTML =
+                '<div class="card-top">' +
+                  '<div class="icon" style="--tint:' + g.tint + '">' + g.icon + '</div>' +
+                  '<div><h2>' + g.name + '</h2><div class="en">' + g.en + '</div></div>' +
+                  '<span class="badge' + (live ? '' : ' soon') + '">' + (live ? '已上线' : '即将上线') + '</span>' +
+                '</div>' +
+                '<div class="desc">' + g.desc + '</div>' +
+                '<div class="tags">' + g.tags.map(t => '<span class="tag">' + t + '</span>').join('') + '</div>' +
+                '<div class="actions">' +
+                  (live
+                    ? '<a class="btn" href="' + g.href + '">开始游戏 →</a>' +
+                      (g.rulesHref ? '<a class="link" href="' + g.rulesHref + '">规则说明</a>' : '')
+                    : '<a class="btn disabled">敬请期待</a>') +
+                '</div>';
+            grid.appendChild(card);
+        }
+
+        fetch('/health').then(r => r.ok ? r.json() : Promise.reject())
+            .then(() => {
+                document.getElementById('health-dot').classList.add('ok');
+                document.getElementById('health-text').textContent = '服务正常';
+            })
+            .catch(() => {
+                document.getElementById('health-text').textContent = '状态未知';
+            });
+    </script>
+</body>
+</html>

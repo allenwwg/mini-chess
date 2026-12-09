@@ -4,6 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>中国象棋 - Chinese Chess</title>
+    <meta name="description" content="2v2.ai 中国象棋在线对弈：人机对战、自动对弈、复盘，WASM R6 引擎，天天象棋规则对齐。">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="中国象棋 - 2v2.ai">
+    <meta property="og:description" content="打开浏览器就能下棋：人机对战、自动对弈、复盘，规则与天天象棋对齐。">
+    <meta property="og:url" content="https://2v2.ai/chess/">
+    <meta name="twitter:card" content="summary">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%238b4513'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='white'%3E%E5%B8%A5%3C/text%3E%3C/svg%3E">
     <style>
         :root {
             color-scheme: light;
@@ -596,12 +603,66 @@
             .board-container { padding: 12px; }
             :root { --cell: calc((100vw - 86px) / 9); }
         }
+
+        /* ===== 规则页覆盖层 ===== */
+        .rules-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.55);
+            z-index: 1000;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            overflow-y: auto;
+            padding: 40px 16px;
+        }
+        .rules-card {
+            background: #fff;
+            border-radius: 14px;
+            max-width: 780px;
+            width: 100%;
+            padding: 28px 34px 34px;
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+            position: relative;
+        }
+        .rules-card h2 { font-size: 20px; margin-bottom: 2px; }
+        .rules-card h3 {
+            margin: 20px 0 6px;
+            font-size: 15px;
+            color: #2b5fa8;
+            border-left: 4px solid #667eea;
+            padding-left: 8px;
+        }
+        .rules-card p, .rules-card li {
+            font-size: 13.5px;
+            line-height: 1.8;
+            color: #333;
+        }
+        .rules-card ul, .rules-card ol { padding-left: 22px; }
+        .rules-meta { font-size: 12px; color: #868e96; margin-bottom: 6px; }
+        .rules-warn { color: #c0392b; font-weight: 600; }
+        .rules-close {
+            position: absolute;
+            top: 14px;
+            right: 16px;
+            border: none;
+            background: #f1f3f5;
+            border-radius: 8px;
+            width: 32px;
+            height: 32px;
+            font-size: 16px;
+            cursor: pointer;
+            color: #495057;
+        }
+        .rules-close:hover { background: #e9ecef; }
     </style>
 </head>
 <body>
     <div class="container">
         <h1 class="page-title">🎮 中国象棋 Chinese Chess
-            <a href="/study" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;">📖 谱子学习</a>
+            <!-- 相对路径：兼容根路径(/)、子路径部署(/chess/)与 file:// 直接打开 -->
+            <a href="study.html" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;">📖 谱子学习</a>
+            <a href="javascript:void(0)" onclick="openRules()" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;">📜 规则说明</a>
         </h1>
 
         <div class="game-section board-container">
@@ -1606,6 +1667,79 @@
             initBoard();
             onModeChange();
         };
+    </script>
+
+    <!-- ===== 规则说明页（天天象棋对齐版） ===== -->
+    <div id="rules-overlay" class="rules-overlay" style="display:none;" onclick="if(event.target===this)closeRules()">
+        <div class="rules-card">
+            <button class="rules-close" onclick="closeRules()" title="关闭 (Esc)">✕</button>
+            <h2>📜 对局规则说明</h2>
+            <div class="rules-meta">口径：天天象棋 · 更新：2026-12-09 · 适用于全部引擎（WASM R6 / WASM v1 / Python / Cython）</div>
+
+            <h3>一、行棋规则（标准）</h3>
+            <ul>
+                <li>各按常规行棋：马蹩腿、相塞眼、兵卒不过河不横走、士象不出九宫/不满河。</li>
+                <li><b>飞将（对面笑）禁着</b>：双方将帅不能在同一条竖线上中间无子直接照面，走成此类局面判为非法（引擎把"被对方将照面"视为被将军）。</li>
+            </ul>
+
+            <h3>二、终局与胜负（判定优先级从高到低）</h3>
+            <ol>
+                <li><b>认输</b>：一方认输，对方胜。</li>
+                <li><b>长将裁决</b>：见第三条。</li>
+                <li><b>将死</b>：被将军且无着法可应将 → 被将死方负。</li>
+                <li><b>困毙</b>：轮到走子的一方没有任何合法着法（无论是否被将军）→ 该方负。
+                    <span class="rules-warn">⚠️ 与天天象棋对齐；旧版 WASM 曾把困毙误判为和棋，2026-12-09 已修复。</span></li>
+                <li><b>三次重复判和</b>：同一局面（含轮到哪方走子）第 3 次出现 → 和棋（长将进行中除外，见下）。</li>
+                <li><b>自然限着判和</b>：连续 60 回合（120 ply）双方无吃子且无兵/卒推进 → 和棋。</li>
+            </ol>
+
+            <h3>三、长将（天天象棋规则，本引擎重点）</h3>
+            <ul>
+                <li><b>认定</b>：在重复循环内，一方每一步都将军对方（对方均为应着）。</li>
+                <li><b>进行中且未超限</b>：对局继续——不判和、不判负（重复判和在此被抑制）。</li>
+                <li><b>将军次数上限</b>（按长将动用的子力数）：
+                    <ul>
+                        <li>1 个子长将：累计 6 次；</li>
+                        <li>2 个子长将：累计 12 次；</li>
+                        <li>3 个及以上子长将：累计 18 次。</li>
+                    </ul>
+                </li>
+                <li><b>超限 → 禁招</b>：剔除所有会回到本循环内已见局面的着法，强制变招；<b>人类方与 AI 方同样受限</b>。</li>
+                <li><b>禁招后无着可走（困毙）→ 长将方判负</b>。</li>
+                <li><b>互长将</b>（双方每一步都将军）→ 立即判和。</li>
+                <li>将军过程中出现吃子即改变局面、循环被打断，计数归零重新累计。</li>
+            </ul>
+
+            <h3>四、与天天象棋的已知差异（暂未实现）</h3>
+            <ul>
+                <li><b>"长捉"类裁决未实现</b>：单方长捉判负、互长捉判和、单方长将而对方长捉等完整亚洲规则裁决树尚未实现。出现此类局面时按普通规则继续，若形成三次重复将按重复判和（天天象棋会判长捉方变招/负）。</li>
+                <li><b>提和/协议和棋</b>：不支持（本站为单机对弈，AI 不主动提和）。</li>
+                <li><b>悔棋</b>：不限次数；比赛/平台规则可能有限制。</li>
+            </ul>
+
+            <h3>五、版本备注</h3>
+            <ul>
+                <li>2026-12-09：修复 WASM 引擎长将误判——旧版把"全局着法史"而非"重复循环窗口"用于长将认定，导致真实对局中的长将被判成重复和棋；同期修复困毙判和、AI 不受禁招约束两处偏差。</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        function openRules() {
+            document.getElementById('rules-overlay').style.display = 'flex';
+        }
+        function closeRules() {
+            document.getElementById('rules-overlay').style.display = 'none';
+        }
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') closeRules();
+        });
+        // 支持 /chess/#rules 从门户页直接打开规则（也支持页内 hash 切换）
+        function syncRulesHash() {
+            if (location.hash === '#rules') openRules();
+        }
+        window.addEventListener('hashchange', syncRulesHash);
+        syncRulesHash();
     </script>
 </body>
 </html>

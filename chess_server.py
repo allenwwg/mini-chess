@@ -149,6 +149,7 @@ def index():
 
 
 @app.route('/study')
+@app.route('/study.html')  # 主页用相对链接 study.html，子路径/根路径部署都要能命中
 def study_page():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'study.html')
     with open(path, 'r', encoding='utf-8') as f:
