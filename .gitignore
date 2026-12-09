@@ -50,6 +50,10 @@ wasm/ref_divide.json
 wasm/*_result.json
 wasm/test_r6core.json
 
+# 讲解视频流水线产物（脚本与配置入库；渲染出的视频/帧/音频不入库）
+video_factory/out/
+video_factory/_still_frames/
+
 # 基准运行清单 / 基线数据（同 data/，不入库）
 _bb_*.json
 
