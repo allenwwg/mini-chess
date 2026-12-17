@@ -18,6 +18,7 @@ import board_render
 import composer
 import script_gen
 import selfplay
+import text_card
 import tts_engine
 
 
@@ -27,6 +28,8 @@ def main() -> int:
     src.add_argument("--script", help="Narration JSON file")
     src.add_argument("--topic", help="Topic; generate narration via local Qwen")
     src.add_argument("--selfplay", action="store_true", help="Engine self-play -> Qwen narrates the actual game")
+    src.add_argument("--text", help="Inline text -> split into segments -> text-card video (no Qwen)")
+    src.add_argument("--text-file", help="Text file -> split into segments -> text-card video (no Qwen)")
     ap.add_argument("--out", default="out/video.mp4", help="Output mp4 path")
     ap.add_argument("--voice", default=config.VOICE)
     ap.add_argument("--rate", default=config.RATE)
@@ -57,30 +60,44 @@ def main() -> int:
         if game_moves and script.get("moves") != game_moves:
             print("      强制使用引擎真实棋谱（模型未逐字复制）", flush=True)
             script["moves"] = game_moves
+    elif args.text or args.text_file:
+        raw_text = args.text if args.text else Path(args.text_file).read_text(encoding="utf-8")
+        doc_title, body_text = text_card.extract_title(raw_text)
+        parts = text_card.split_text(body_text)
+        print(f"[1/4] 文字分段: {len(parts)} 段，标题: {doc_title or '(无)'}", flush=True)
+        script = {
+            "title": doc_title or "文字解说",
+            "moves": [],
+            "segments": [{"text": p, "after_move": 0, "caption": ""} for p in parts],
+        }
     else:
         print(f"[1/4] 读取文案: {args.script}", flush=True)
         script = script_gen.load_script(args.script)
 
+    text_mode = bool(args.text or args.text_file)
     moves = script.get("moves", [])
     segments = script["segments"]
-    states, skipped = board_render.build_states(moves, strict=not args.topic)
+    states, skipped = ([], []) if text_mode else board_render.build_states(moves, strict=not args.topic)
     if skipped:
         print(f"      跳过非法走法（LLM 生成）: {[moves[i] for i in skipped]}", flush=True)
         skipped_set = set(skipped)
         for seg in segments:
             k = seg.get("after_move", 0)
             seg["after_move"] = k - sum(1 for i in skipped_set if i < k)
-    if max(s.get("after_move", 0) for s in segments) >= len(states):
+    if not text_mode and max(s.get("after_move", 0) for s in segments) >= len(states):
         raise ValueError("after_move exceeds available board states")
 
     work = Path(tempfile.mkdtemp(prefix="chess_video_")) if not args.keep_work else out.parent / "work"
     work.mkdir(parents=True, exist_ok=True)
-    print(f"[2/4] 渲染 {len(segments)} 张棋盘帧 -> {work}", flush=True)
+    print(f"[2/4] 渲染 {len(segments)} 张{'文字卡片' if text_mode else '棋盘'}帧 -> {work}", flush=True)
     frames = []
     for i, seg in enumerate(segments):
-        state = states[seg.get("after_move", 0)]
         frame = work / f"frame_{i:03d}.png"
-        board_render.render_board(state["board"], state["last_move"], seg.get("caption", ""), frame)
+        if text_mode:
+            text_card.render_card(seg["text"], i, len(segments), script.get("title", ""), frame)
+        else:
+            state = states[seg.get("after_move", 0)]
+            board_render.render_board(state["board"], state["last_move"], seg.get("caption", ""), frame)
         frames.append(frame)
 
     print(f"[3/4] edge-tts 配音 + 字幕 ({args.voice})", flush=True)
@@ -96,9 +113,9 @@ def main() -> int:
         "out": str(out),
         "segments": len(segments),
         "moves": len(moves),
-        "duration": round(sum(t["duration"] for t in timings), 2),
+        "duration": round(sum(t.get("audio_duration", t["duration"]) for t in timings), 2),
         "game_file": str(out.with_suffix(".game.json")) if args.selfplay else None,
-        "frame_mode": "static (no zoompan)",
+        "frame_mode": "static text-card (no zoompan)" if text_mode else "static chess board (no zoompan)",
         "script": script,
     }
     out.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

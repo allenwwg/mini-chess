@@ -26,6 +26,18 @@ cd e:\works\chess\video_factory
 & E:\works\stocker\.venv\Scripts\python.exe pipeline.py --topic "用本地量化模型打造中国象棋引擎" --out out\qwen.mp4
 ```
 
+## 直接给一段文字出片（无需 Qwen / 无需棋谱）
+
+按句号/问号/换行自动拆分（约 45 字一段），每段渲染成静态文字卡片，配 edge-tts 配音 + 字幕 + 合成。画面固定不抖动。
+
+```powershell
+# 直接传文字
+& E:\works\stocker\.venv\Scripts\python.exe pipeline.py --text "你的文字内容..." --out out\text.mp4
+
+# 或传 UTF-8 文本文件（适合长文）
+& E:\works\stocker\.venv\Scripts\python.exe pipeline.py --text-file my_article.txt --out out\text.mp4
+```
+
 ## 自对弈整局解说（一条命令出片）
 
 引擎自对弈生成真实棋谱 → Qwen 围绕该局逐段解说 → 棋盘帧 + 配音 + 字幕 → MP4。棋谱保存在 `out/xxx.game.json`。

@@ -10,6 +10,7 @@ CHESS_ROOT = ROOT.parent
 WIDTH = int(os.getenv("VIDEO_WIDTH", "1280"))
 HEIGHT = int(os.getenv("VIDEO_HEIGHT", "720"))
 FPS = int(os.getenv("VIDEO_FPS", "24"))
+PORTRAIT = HEIGHT > WIDTH  # 抖音 9:16 竖屏模式
 
 VOICE = os.getenv("VIDEO_VOICE", "zh-CN-YunxiNeural")
 RATE = os.getenv("VIDEO_RATE", "+0%")

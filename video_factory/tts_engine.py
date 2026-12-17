@@ -2,9 +2,26 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import time
 from pathlib import Path
 
 import edge_tts
+
+import config
+
+
+def _audio_duration(path: Path) -> float:
+    proc = subprocess.run([config.ffmpeg_exe(), "-i", str(path)],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    for line in proc.stderr.splitlines():
+        if "Duration:" in line:
+            try:
+                hms = line.split("Duration:")[1].split(",")[0].strip().split(":")
+                return int(hms[0]) * 3600 + int(hms[1]) * 60 + float(hms[2])
+            except (ValueError, IndexError):
+                pass
+    return 0.0
 
 
 async def _synth_one(text: str, voice: str, rate: str, wav_path: Path) -> list[dict]:
@@ -29,14 +46,26 @@ def synth_segments(segments: list[dict], work_dir: Path, voice: str, rate: str) 
     out = []
     for i, seg in enumerate(segments):
         mp3 = work_dir / f"seg_{i:03d}.mp3"
-        boundaries = asyncio.run(_synth_one(seg["text"], voice, rate, mp3))
+        boundaries = None
+        for attempt in range(5):
+            try:
+                boundaries = asyncio.run(_synth_one(seg["text"], voice, rate, mp3))
+                break
+            except Exception as exc:
+                if attempt == 4:
+                    raise RuntimeError(f"TTS failed on segment {i} after 5 attempts: {exc}") from exc
+                wait = 2 ** attempt
+                print(f"      TTS 段 {i+1} 失败({type(exc).__name__})，{wait}s 后重试", flush=True)
+                time.sleep(wait)
         duration = max((b["end"] for b in boundaries), default=0.0)
+        audio_dur = _audio_duration(mp3) or duration
         out.append({
             "index": i,
             "text": seg["text"],
             "mp3": str(mp3),
             "boundaries": boundaries,
             "duration": duration,
+            "audio_duration": audio_dur,
         })
     return out
 
@@ -59,6 +88,6 @@ def write_srt(timings: list[dict], out_path: Path) -> None:
             lines.extend([str(cue), f"{_srt_time(start)} --> {_srt_time(end)}", b["text"], ""])
             cue += 1
             last_end = end
-        # 下一段起点取「本段音频时长」与「最后一条字幕结束」的较大者，避免重叠
-        offset = max(offset + t["duration"], last_end)
+        # 段偏移用 mp3 真实时长（与合成器按音频裁画面一致），避免字幕漂移
+        offset = max(offset + t.get("audio_duration", t["duration"]), last_end)
     out_path.write_text("\n".join(lines), encoding="utf-8")
