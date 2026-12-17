@@ -325,6 +325,7 @@
             <select id="quizBook" title="选择棋书/目录后整本抽练"></select>
             <input id="quizN" type="number" min="1" max="50" value="10" title="抽练局数">
             <button id="quizBatchBtn" title="从所选棋书随机抽 N 局连续练">📚 抽练</button>
+            <button id="quizEndBtn" title="从残局/排局库随机抽 N 局连续挑战">🎯 残局挑战</button>
             <button id="quizStatsBtn" title="累计学习统计">📊 统计</button>
             <span class="qstat" id="quizStat"></span>
         </div>
@@ -426,7 +427,8 @@ function progressOf(idx, name, event) {
 
 // 累计学习统计（localStorage）
 const STATS_KEY = 'xiangqi_study_stats_v1';
-let batch = null;   // {queue:[brief], idx, results:[]} 整本抽练状态
+// {queue:[brief], idx, results:[], kind:'book'|'endgame', startTs}
+let batch = null;
 
 function loadStats() {
     try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); }
@@ -481,7 +483,8 @@ function quizStatus() {
     if (!quiz) return;
     const el = document.getElementById('quizStat');
     const pre = batch
-        ? `【抽练 ${Math.min(batch.idx + 1, batch.queue.length)}/${batch.queue.length}】`
+        ? `【${batch.kind === 'endgame' ? '残局' : '抽练'} ` +
+          `${Math.min(batch.idx + 1, batch.queue.length)}/${batch.queue.length}】`
         : '';
     el.textContent = pre + `第 ${pos}/${line.steps.length} 步 · 对 ${quiz.correct} / 错 ${quiz.wrong} ` +
                       `· 提示 ${quiz.hinted} / 跳过 ${quiz.skipped}`;
@@ -612,7 +615,7 @@ function quizFinish() {
     if (res.mistakes.length) renderReview(res.mistakes, line.name);
 }
 
-// ===== 整本抽练 =====
+// ===== 整本抽练 / 残局挑战 =====
 async function quizBatchStart() {
     const key = document.getElementById('quizBook').value;
     if (!key) return alert('请先选择一本棋书（右侧下拉框）');
@@ -621,7 +624,19 @@ async function quizBatchStart() {
     const d = await fetchJson(API_BASE + '/book/lines?' +
         new URLSearchParams({ group: key, random_n: n }).toString());
     if (!d.batch || !d.batch.length) return alert('该目录下没有可抽的谱路');
-    batch = { queue: d.batch, idx: 0, results: [] };
+    batch = { queue: d.batch, idx: 0, results: [], kind: 'book',
+              startTs: Date.now() };
+    document.getElementById('statsPanel').style.display = 'none';
+    batchNext();
+}
+
+async function quizEndgameStart() {
+    const n = Math.min(50, Math.max(1,
+        parseInt(document.getElementById('quizN').value, 10) || 5));
+    const d = await fetchJson(API_BASE + '/book/lines?endgames_n=' + n);
+    if (!d.batch || !d.batch.length) return alert('残局库里没抽到谱路');
+    batch = { queue: d.batch, idx: 0, results: [], kind: 'endgame',
+              startTs: Date.now() };
     document.getElementById('statsPanel').style.display = 'none';
     batchNext();
 }
@@ -635,7 +650,11 @@ function batchNext() {
 function showBatchSummary() {
     if (!batch) return;
     const rs = batch.results;
-    let html = `<h4>📚 抽练完成（${rs.length} 局）</h4>`;
+    const isEnd = batch.kind === 'endgame';
+    const secs = Math.round((Date.now() - (batch.startTs || Date.now())) / 1000);
+    const tstr = secs >= 60 ? `${Math.floor(secs / 60)} 分 ${secs % 60} 秒`
+                             : `${secs} 秒`;
+    let html = `<h4>${isEnd ? '🎯 残局挑战完成' : '📚 抽练完成'}（${rs.length} 局 · 用时 ${tstr}）</h4>`;
     rs.forEach((r, i) => {
         html += `<div class="prow">${i + 1}. ${esc(r.name)} — ` +
             `对 <span class="good">${r.correct}</span> / 错 <span class="bad">${r.wrong}</span>` +
@@ -647,12 +666,13 @@ function showBatchSummary() {
     });
     const totalWrong = rs.reduce((a, r) => a + r.wrong, 0);
     html += `<div class="prow">合计错步：${totalWrong} 处</div>`;
-    html += '<div><button id="batchAgain">🔄 再抽一轮</button>' +
+    html += `<div><button id="batchAgain">🔄 ${isEnd ? '再来一轮残局' : '再抽一轮'}</button>` +
             '<button id="batchClose">关闭</button></div>';
     const pnl = document.getElementById('quizPanel');
     pnl.innerHTML = html;
     pnl.style.display = 'block';
-    document.getElementById('batchAgain').onclick = quizBatchStart;
+    document.getElementById('batchAgain').onclick =
+        isEnd ? quizEndgameStart : quizBatchStart;
     document.getElementById('batchClose').onclick =
         () => { pnl.style.display = 'none'; };
     batch = null;
@@ -962,6 +982,7 @@ document.getElementById('quizToggle').onclick = () => {
 document.getElementById('quizHint').onclick = quizHint;
 document.getElementById('quizSkip').onclick = quizSkip;
 document.getElementById('quizBatchBtn').onclick = quizBatchStart;
+document.getElementById('quizEndBtn').onclick = quizEndgameStart;
 document.getElementById('quizStatsBtn').onclick = () => {
     const pnl = document.getElementById('statsPanel');
     if (pnl.style.display === 'none') { renderStats(); pnl.style.display = 'block'; }

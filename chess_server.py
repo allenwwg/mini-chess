@@ -1170,6 +1170,20 @@ def book_lines_list():
         return jsonify({'success': True,
                         'batch': [_line_brief(lines[i], i) for i in picks]})
 
+    if request.args.get('endgames_n'):
+        # 残局挑战：从带自定义起点的残局/排局池里不重复抽 N 局
+        try:
+            n = min(50, max(1, int(request.args.get('endgames_n'))))
+        except (TypeError, ValueError):
+            n = 5
+        pool = [i for i, l in enumerate(lines)
+                if l.get('start') and (not q or q in (
+                    (l.get('name', '') or '') + ' ' +
+                    (l.get('source', '') or '')).lower())]
+        picks = _random.sample(pool, min(n, len(pool)))
+        return jsonify({'success': True,
+                        'batch': [_line_brief(lines[i], i) for i in picks]})
+
     hits = [(i, _line_brief(lines[i], i)) for i in range(len(lines))
             if _line_match(lines[i], source, ltype, q, group)]
     if sort == 'long':
