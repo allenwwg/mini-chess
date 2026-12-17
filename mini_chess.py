@@ -125,6 +125,8 @@ class ChineseChess:
         # 原值为 3: 搜完 3 层即停, 5 秒预算只用 65%, 白白浪费 => 提到 6。
         self.search_depth = 6
         self.thinking_time = 5.0
+        # 命中开局库 / 残局库时是否也"思考"：0=原行为(秒走)；>0=按该秒数等待。
+        self.book_think_time = 0.0
         self.use_cache = True
 
         # 将死分数开关: True=将死返回 ±(MATE-ply) 且合并到走法检查(省两次全量生成)。
@@ -1113,6 +1115,16 @@ class ChineseChess:
 
         return final_time
 
+    def _book_pause(self):
+        """库命中后的模拟思考。0=原行为(秒走)，>0=按 book_think_time 等待。"""
+        try:
+            d = max(0.0, float(getattr(self, 'book_think_time', 0.0) or 0.0))
+        except (TypeError, ValueError):
+            d = 0.0
+        if d > 0:
+            time.sleep(d)
+        return d
+
     def iterative_deepening_search(self):
         """迭代加深搜索（开局库 + 智能时间管理）。多进程路径已移除（实测更慢且结果不一致）。
 
@@ -1134,7 +1146,8 @@ class ChineseChess:
                     # 自定义起始局面（残局/排局）：走法历史查不到时按棋盘位置查
                     move, info = self.classic_book.pick_by_board(self.board, legal)
                 if move:
-                    self.last_search_stats = {'source': 'classic_book', 'time': 0.0,
+                    _bt = self._book_pause()
+                    self.last_search_stats = {'source': 'classic_book', 'time': round(_bt, 3),
                                               'nodes': 0, 'depth': 0, 'nps': 0, 'info': info}
                     print(f"[classic_book] 按谱走棋: {info}")
                     return move
@@ -1144,7 +1157,8 @@ class ChineseChess:
                 legal = self.get_all_legal_moves()
                 move, info = self.pro_book.pick_book_move(self.move_history, legal)
                 if move:
-                    self.last_search_stats = {'source': 'pro_book', 'time': 0.0, 'nodes': 0,
+                    _bt = self._book_pause()
+                    self.last_search_stats = {'source': 'pro_book', 'time': round(_bt, 3), 'nodes': 0,
                                               'depth': 0, 'nps': 0, 'info': info}
                     print(f"[pro_book] 使用职业开局库: {info}")
                     return move
@@ -1153,7 +1167,8 @@ class ChineseChess:
             if self.use_opening_book and self.opening_book and len(self.move_history) < 10:
                 book_move = self.opening_book.get_book_move_by_moves(self.move_history)
                 if book_move:
-                    self.last_search_stats = {'source': 'opening_book', 'time': 0.0, 'nodes': 0,
+                    _bt = self._book_pause()
+                    self.last_search_stats = {'source': 'opening_book', 'time': round(_bt, 3), 'nodes': 0,
                                               'depth': 0, 'nps': 0, 'info': str(book_move)}
                     print(f"📚 使用开局库走法: {book_move}")
                     return book_move
@@ -1164,7 +1179,8 @@ class ChineseChess:
                 eg_move, src = self.endgame_book.probe(
                     self.board, self.current_player, self.get_all_legal_moves())
                 if eg_move:
-                    self.last_search_stats = {'source': 'egtb:' + str(src), 'time': 0.0,
+                    _bt = self._book_pause()
+                    self.last_search_stats = {'source': 'egtb:' + str(src), 'time': round(_bt, 3),
                                               'nodes': 0, 'depth': 0, 'nps': 0, 'info': str(eg_move)}
                     print(f"[egtb] 使用残局库走法: {eg_move} (源: {src})")
                     return eg_move
