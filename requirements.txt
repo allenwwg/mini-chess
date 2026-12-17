@@ -6,6 +6,13 @@ flask-cors==4.0.0
 Cython>=3.0
 setuptools>=68
 
+# ---- 直播间 OCR 弹幕/评论识别（tools/ocr_danmaku.py）----
+pillow>=10
+rapidocr_onnxruntime>=1.3
+
+# ---- 直播语音：Edge 神经网络音色（失败时自动回退浏览器系统 TTS）----
+edge-tts>=6.1
+
 # ---- 测试（python -m pytest）----
 pytest>=8
 # tests/test_server.py 用得到；缺失时该文件自动回退到 urllib

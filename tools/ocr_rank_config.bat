@@ -1,0 +1,4 @@
+set "RANK_ROOM=default"
+set "RANK_ROI=838,593,358,318"
+set "RANK_CONF=0.45"
+set "RANK_INTERVAL=2"

@@ -12,6 +12,7 @@ pikafish/
 data/
 tools/*.out
 tools/*.err
+tools/tts_cache/
 *.stderr.log
 
 # 构建产物

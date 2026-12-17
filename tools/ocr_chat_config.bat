@@ -1,0 +1,4 @@
+set "CHAT_ROOM=default"
+set "CHAT_ROI=1215,198,357,678"
+set "CHAT_CONF=0.45"
+set "CHAT_INTERVAL=0.6"

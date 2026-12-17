@@ -1,0 +1,3 @@
+set "ENABLE_CHAT=1"
+set "ENABLE_GIFT=1"
+set "ENABLE_RANK=1"

@@ -1,0 +1,4 @@
+set "GIFT_ROOM=default"
+set "GIFT_ROI=835,199,361,340"
+set "GIFT_CONF=0.45"
+set "GIFT_INTERVAL=1.2"

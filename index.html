@@ -11,6 +11,24 @@
     <meta property="og:url" content="https://2v2.ai/chess/">
     <meta name="twitter:card" content="summary">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%238b4513'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='white'%3E%E5%B8%A5%3C/text%3E%3C/svg%3E">
+    <!-- Pikafish 需要跨源隔离(SharedArrayBuffer)：注册极简 COOP/COEP Service Worker，
+         首次访问 reload 一次即可生效；用 sessionStorage 标记防止循环。 -->
+    <script>
+    (function () {
+      if (window.crossOriginIsolated === true || !('serviceWorker' in navigator) || !window.isSecureContext) return;
+      if (sessionStorage.getItem('coiReady') === '1') return;
+      navigator.serviceWorker.register('coi-sw.js').then(function (reg) {
+        var go = function () {
+          if (window.crossOriginIsolated === true) { sessionStorage.setItem('coiReady', '1'); return; }
+          if (sessionStorage.getItem('coiReloaded') === '1') return; // already reloaded once, avoid loop
+          sessionStorage.setItem('coiReloaded', '1');
+          location.reload();
+        };
+        if (navigator.serviceWorker.controller) go();
+        else navigator.serviceWorker.addEventListener('controllerchange', go, { once: true });
+      }).catch(function (e) { console.warn('[coi] register failed', e); });
+    })();
+    </script>
     <style>
         :root {
             color-scheme: light;
@@ -53,11 +71,106 @@
             border-radius: 14px;
             padding: 16px;
             box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+            position: relative;   /* 卡片隐藏按钮绝对定位的锚点 */
         }
+
+        /* ===== 卡片显隐：每个面板都能单独收起/展开 ===== */
+        .card-hide-btn {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            z-index: 6;
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border-radius: 6px;
+            background: rgba(73, 80, 87, 0.45);
+            color: #fff;
+            font-size: 12px;
+            line-height: 20px;
+            opacity: 0.55;
+        }
+        .game-section:hover > .card-hide-btn,
+        .card-hide-btn:focus { opacity: 1; }
+        .card-hide-btn:hover { background: #dc3545; }
+        .card-restore {
+            display: none;                 /* 仅 .card-hidden 时显示 */
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            cursor: pointer;
+            user-select: none;
+            padding: 6px 10px;
+            border-radius: 8px;
+            background: #f1f3f5;
+            color: #495057;
+            font-weight: bold;
+            font-size: 13px;
+        }
+        .card-restore:hover { background: #e7f0ff; color: #2b5fa8; }
+        .card-restore-hint { font-size: 11px; font-weight: normal; color: #868e96; }
+        .game-section.card-hidden { padding: 4px; box-shadow: none; }
+        .game-section.card-hidden > :not(.card-restore) { display: none !important; }
+        .game-section.card-hidden > .card-restore { display: flex; }
+
+        /* ===== 专注模式：一键隐藏棋盘以外的一切（标题栏 / 左右两侧面板） =====
+           与上面的单卡隐藏相互独立：退出专注模式后各卡恢复原有显隐状态。 */
+        body.focus-mode .page-title {
+            position: fixed;               /* 脱离 flex 流，不占一行空白 */
+            top: 10px;
+            right: 14px;
+            z-index: 100;
+            flex: none;
+            order: unset;
+            margin: 0;
+            text-align: right;
+            font-size: 0;                  /* 标题是 h1 的纯文本节点，靠这条一并隐去 */
+        }
+        body.focus-mode .page-title > :not(#toggle-cards-link) { display: none; }
+        body.focus-mode .board-container > .card-hide-btn { display: none; }
+        /* 专注模式只留一个半透明眼睛图标，hover/聚焦时才完全显现 */
+        body.focus-mode .page-title #toggle-cards-link {
+            font-size: 20px !important;
+            margin-left: 0 !important;
+            opacity: .42;
+            transition: opacity .15s, text-shadow .15s;
+        }
+        body.focus-mode .page-title #toggle-cards-link:hover,
+        body.focus-mode .page-title #toggle-cards-link:focus {
+            opacity: 1;
+            text-shadow: 0 1px 5px rgba(0, 0, 0, .55);
+        }
+        body.focus-mode .side-panel { display: none !important; }
+        body.focus-mode .container { justify-content: center; }
 
         .board-container {
             flex: 0 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
         }
+        /* ===== 对局计时：棋盘上方黑方钟、下方红方钟 ===== */
+        .clock-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 6px 12px;
+            border-radius: 9px;
+            background: #f1f3f5;
+            border: 2px solid transparent;
+            font-variant-numeric: tabular-nums;
+            transition: background .2s, border-color .2s;
+        }
+        .clock-bar .clock-side { font-weight: 600; font-size: 13px; color: #495057; }
+        .clock-bar .clock-time { font-weight: 700; font-size: 20px; letter-spacing: 1px; color: #343a40; }
+        .clock-bar.active { background: #fff3bf; border-color: #f08c00; }
+        .clock-bar.active .clock-time { color: #d9480f; }
+        .clock-bar.out { background: #ffe3e3; border-color: #e03131; }
+        .clock-bar.out .clock-time { color: #c92a2a; }
+        .clock-bar.black-clock .clock-side { color: #343a40; }
+        .clock-bar.red-clock .clock-side { color: #c92a2a; }
+        .clock-bar.disabled .clock-time { color: #adb5bd; }
 
         .side-panel {
             flex: 0 0 276px;
@@ -170,6 +283,53 @@
         .piece.just-landed {
             animation: piece-land 0.45s ease-out;
             z-index: 12;
+        }
+
+        /* 吃子：落点红光爆闪 + 棋子重击（与普通落子弹跳区分） */
+        @keyframes capture-flash {
+            0%   { background: rgba(255, 82, 82, 0.7); }
+            100% { background: rgba(255, 82, 82, 0); }
+        }
+        .cell.just-captured { border-radius: 50%; animation: capture-flash 0.6s ease-out; }
+        @keyframes piece-capture {
+            0%   { transform: scale(1.9) rotate(-10deg); filter: brightness(2) drop-shadow(0 0 12px #ff5252); }
+            55%  { transform: scale(0.86) rotate(4deg); filter: brightness(1.25); }
+            100% { transform: scale(1) rotate(0); filter: none; }
+        }
+        .piece.just-captured { animation: piece-capture 0.55s cubic-bezier(.2, .8, .3, 1); z-index: 13; }
+
+        /* 将军：被将一方的将/帅持续脉冲 + 棋盘中央"将军！"弹出一次 */
+        @keyframes king-pulse {
+            0%, 100% { transform: scale(1); filter: none; }
+            50%      { transform: scale(1.1); filter: drop-shadow(0 0 10px #ff1744) brightness(1.3); }
+        }
+        .cell.in-check .piece { animation: king-pulse 0.9s ease-in-out infinite; z-index: 11; }
+        .check-flash {
+            position: absolute;
+            left: 50%; top: 43%;
+            transform: translate(-50%, -50%) scale(0.5);
+            z-index: 20;
+            pointer-events: none;
+            opacity: 0;
+            white-space: nowrap;
+            font-size: clamp(34px, 6vw, 64px);
+            font-weight: 900;
+            letter-spacing: 4px;
+            color: #d32f2f;
+            text-shadow: 0 0 14px #fff, 0 4px 14px rgba(0, 0, 0, .45);
+        }
+        .check-flash.show { animation: check-pop 1.1s ease-out; }
+        @keyframes check-pop {
+            0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.5) rotate(-8deg); }
+            18%  { opacity: 1; transform: translate(-50%, -50%) scale(1.18) rotate(3deg); }
+            60%  { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(1.06); }
+        }
+        .check-warning.show { animation: check-shake 0.5s ease-in-out 2; }
+        @keyframes check-shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
         }
 
         .piece {
@@ -331,6 +491,77 @@
             color: #155724;
             opacity: 1;
             visibility: visible;
+            animation: result-banner 0.6s ease-out;
+        }
+        @keyframes result-banner {
+            0%   { transform: scale(0.9); filter: brightness(1.6); }
+            60%  { transform: scale(1.04); }
+            100% { transform: scale(1); filter: none; }
+        }
+
+        /* 终局大字提示：盖在棋盘上，专注模式（侧栏隐藏）下也看得见 */
+        .result-flash {
+            position: absolute;
+            left: 50%; top: 44%;
+            transform: translate(-50%, -50%);
+            z-index: 21;
+            pointer-events: none;
+            opacity: 0;
+            white-space: nowrap;
+            font-size: clamp(30px, 5vw, 52px);
+            font-weight: 900;
+            color: #b71c1c;
+            text-shadow: 0 0 16px #fff, 0 4px 16px rgba(0, 0, 0, .45);
+        }
+        .result-flash.show {
+            opacity: 1;
+            animation: result-in 0.6s cubic-bezier(.2, 1.4, .4, 1) both,
+                       result-breathe 1.6s ease-in-out 0.6s infinite;
+        }
+        .result-flash.draw { color: #37474f; }
+        @keyframes result-in {
+            0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(-6deg); }
+            100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); }
+        }
+        @keyframes result-breathe {
+            0%, 100% { transform: translate(-50%, -50%) scale(1); filter: brightness(1); }
+            50%      { transform: translate(-50%, -50%) scale(1.06); filter: brightness(1.25); }
+        }
+
+        /* 新开局：棋盘轻微回弹 + 居中"新局开始"闪现 */
+        .board.new-game { animation: board-new 0.7s ease-out; }
+        @keyframes board-new {
+            0%   { transform: scale(0.97); filter: brightness(1.35); }
+            100% { transform: scale(1); filter: none; }
+        }
+        .newgame-flash {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 22;
+            pointer-events: none;
+            opacity: 0;
+            background: rgba(255, 255, 255, 0.3);
+        }
+        .newgame-flash.show { animation: newgame-fade 0.9s ease-out; }
+        .newgame-flash span {
+            font-size: clamp(26px, 4vw, 44px);
+            font-weight: 900;
+            color: #2b5fa8;
+            text-shadow: 0 2px 12px #fff;
+            animation: newgame-text 0.9s ease-out;
+        }
+        @keyframes newgame-fade {
+            0%   { opacity: 0; }
+            20%  { opacity: 1; }
+            100% { opacity: 0; }
+        }
+        @keyframes newgame-text {
+            0%   { transform: scale(0.7); }
+            50%  { transform: scale(1.08); }
+            100% { transform: scale(1); }
         }
 
         /* 操作区两列网格：模式/执子并排，按钮每行两个，显著压缩纵向高度 */
@@ -655,30 +886,167 @@
             color: #495057;
         }
         .rules-close:hover { background: #e9ecef; }
+    /* ===== 棋盘底部浮动记事框：可输入 / 拖拽 / 缩放 ===== */
+    .note-box {
+        position: fixed;
+        z-index: 90;
+        display: flex;
+        flex-direction: column;
+        background: #fff;
+        border: 1px solid #ced4da;
+        border-radius: 12px;
+        box-shadow: 0 10px 30px rgba(0,0,0,.28);
+        min-width: 180px;
+        min-height: 96px;
+        overflow: hidden;
+    }
+    .note-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        background: #495057;
+        color: #fff;
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
+        font-size: 12px;
+    }
+    .note-head:active { cursor: grabbing; }
+    .note-head .note-grip { opacity: .55; font-size: 13px; letter-spacing: 2px; flex: 1 1 auto; }
+    .note-head button {
+        flex: 0 0 auto; border: 0; background: rgba(255,255,255,.15); color: #fff;
+        border-radius: 5px; min-width: 20px; height: 20px; line-height: 18px;
+        cursor: pointer; font-size: 12px; padding: 0 5px;
+    }
+    .note-head button:hover { background: rgba(255,255,255,.3); }
+    .note-head button.note-font-btn { font-weight: 700; }
+    .note-text {
+        flex: 1 1 auto;
+        width: 100%;
+        border: 0;
+        outline: 0;
+        resize: none;
+        padding: 8px 10px;
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #212529;
+        background: #fffdf7;
+        min-height: 0;
+    }
+    .note-resize {
+        position: absolute;
+        right: 0; bottom: 0;
+        width: 18px; height: 18px;
+        cursor: nwse-resize;
+        touch-action: none;
+        background: linear-gradient(135deg, transparent 55%, #adb5bd 55%, #adb5bd 68%, transparent 68%, transparent 80%, #adb5bd 80%);
+    }
+    /* ===== 记事框极简模式：一段时间无操作后隐藏标题栏、背景全透明，只剩文字 =====
+       标题用 visibility:hidden 而不是 display:none —— 保留高度，文字不会上下跳。
+       外框/内阴影一并去掉，文字加一层浅色描边保证压在棋盘或渐变背景上都看得清。 */
+    .note-box.note-minimal {
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+    }
+    .note-box.note-minimal .note-head { visibility: hidden; }
+    .note-box.note-minimal .note-resize { display: none; }
+    .note-box.note-minimal .note-text {
+        background: transparent;
+        text-shadow: 0 1px 2px rgba(255,255,255,.9), 0 0 6px rgba(255,255,255,.55);
+    }
+    .note-restore {
+        position: fixed;
+        z-index: 90;
+        right: 14px; bottom: 14px;
+        border: 0;
+        background: #495057;
+        color: #fff;
+        border-radius: 22px;
+        padding: 8px 14px;
+        font-size: 13px;
+        cursor: pointer;
+        box-shadow: 0 6px 18px rgba(0,0,0,.28);
+        display: none;
+    }
     </style>
-</head>
+    </head>
 <body>
     <div class="container">
         <h1 class="page-title">🎮 中国象棋 Chinese Chess
             <!-- 相对路径：兼容根路径(/)、子路径部署(/chess/)与 file:// 直接打开 -->
             <a href="study.html" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;">📖 谱子学习</a>
+            <a href="live.html" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;" title="直播输出页（评估条/推荐箭头/中文记谱，适配 OBS）">📺 直播模式</a>
             <a href="javascript:void(0)" onclick="openRules()" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;">📜 规则说明</a>
+            <a href="javascript:void(0)" id="note-open-link" onclick="if (window.openNoteBox) openNoteBox()" title="打开记事框（备注/复盘要点）" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;">📝 记事</a>
+            <a href="javascript:void(0)" id="toggle-cards-link" onclick="toggleAllCards()" title="一键隐藏棋盘以外的全部内容" style="font-size: 14px; font-weight: normal; margin-left: 12px; color: #2b5fa8;">🙈 仅看棋盘</a>
         </h1>
 
         <div class="game-section board-container">
+            <!-- 对局计时：上方黑方、下方红方；局时长在右侧设置面板切换 -->
+            <div class="clock-bar black-clock" id="clock-black">
+                <span class="clock-side">黑方 Black</span>
+                <span class="clock-time" id="clock-black-time">--:--</span>
+            </div>
             <div class="board">
                 <div class="board-lines">
                     <svg id="board-svg" viewBox="0 0 450 500" preserveAspectRatio="xMidYMid meet"></svg>
                 </div>
                 <div class="board-grid" id="board-grid"></div>
-                <!-- AI 思考遮罩：绝对定位覆盖棋盘，不占文档流，显示/隐藏不会推动按钮 -->
+                <!-- 思考遮罩：绝对定位覆盖棋盘，不占文档流，显示/隐藏不会推动按钮 -->
                 <div class="loading" id="loading">
                     <span class="spinner"></span>
-                    <span id="loading-text">AI 思考中...</span>
+                    <span id="loading-text">红方时间</span>
                     <span class="countdown" id="countdown"></span>
                 </div>
+                <!-- 引擎冷启动遮罩：WASM 引擎下载/实例化期间显示，真实局面到达后隐藏。
+                     加载失败或超时（网络慢）时给出「改用服务器引擎 / 刷新重试」出口，
+                     避免页面看似死寂（点击全部被静默忽略）。 -->
+                <div class="loading" id="boot-loading"
+                     style="white-space:normal;max-width:340px;pointer-events:auto;">
+                    <div>
+                        <div id="boot-loading-row">
+                            <span class="spinner" id="boot-spinner"></span><span id="boot-text">引擎加载中…</span>
+                        </div>
+                        <div id="boot-sub"
+                             style="font-size:12px;font-weight:normal;margin-top:8px;color:#495057;">
+                            首次访问需下载引擎文件（约 2~3MB），请稍候
+                        </div>
+                        <div id="boot-actions" style="display:none;margin-top:10px;">
+                            <a id="boot-fallback" href="?wasm=0"
+                               style="display:inline-block;background:#5f3dc4;color:#fff;font-size:13px;font-weight:600;padding:7px 14px;border-radius:8px;text-decoration:none;margin-right:8px;">改用服务器引擎</a>
+                            <button onclick="location.reload()"
+                               style="font-size:13px;padding:7px 14px;border-radius:8px;border:1px solid #ced4da;background:#fff;color:#1976d2;cursor:pointer;">刷新重试</button>
+                        </div>
+                    </div>
+                </div>
+                <!-- 将军弹出提示：绝对定位，不占文档流；只在新将军落子时闪一次 -->
+                <div class="check-flash" id="check-flash">将军！</div>
+                <!-- 终局结果 / 新开局提示层 -->
+                <div class="result-flash" id="result-flash"></div>
+                <div class="newgame-flash" id="newgame-flash"><span>新局开始</span></div>
+            </div>
+            <div class="clock-bar red-clock" id="clock-red">
+                <span class="clock-side">红方 Red</span>
+                <span class="clock-time" id="clock-red-time">--:--</span>
             </div>
         </div>
+
+        <!-- 棋盘底部浮动记事框：可输入、拖拽、缩放，内容/位置/尺寸存 localStorage -->
+        <div class="note-box" id="note-box" style="width:320px;height:170px;">
+            <div class="note-head" id="note-head">
+                <span class="note-grip">⋮⋮</span>
+                <button type="button" class="note-font-btn" id="note-font-dec" title="缩小文字">A-</button>
+                <button type="button" class="note-font-btn" id="note-font-inc" title="放大文字">A+</button>
+                <button type="button" id="note-min" title="收起">－</button>
+                <button type="button" id="note-close" title="关闭">✕</button>
+            </div>
+            <textarea class="note-text" id="note-text" placeholder="在这里输入备注、复盘要点…（自动保存）"></textarea>
+            <div class="note-resize" id="note-resize" title="拖动缩放"></div>
+        </div>
+        <button type="button" class="note-restore" id="note-restore" title="打开记事框">📝 记事</button>
 
         <div class="side-panel left-panel">
             <div class="game-section">
@@ -713,8 +1081,8 @@
                     <div class="setting-item">
                         <label>对战模式 (Mode):</label>
                         <select id="mode-select" onchange="onModeChange()">
-                            <option value="human" selected>🧑 人机对战 (Human vs AI)</option>
-                            <option value="auto">🤖 自动对弈 (AI vs AI)</option>
+                            <option value="human" selected>🧑 人机对战</option>
+                            <option value="auto">🤖 自动对弈</option>
                         </select>
                     </div>
                     <div class="setting-item">
@@ -724,7 +1092,7 @@
                             <option value="black">黑方</option>
                         </select>
                     </div>
-                    <button class="btn-success" id="ai-move-btn" onclick="requestAIMove()">🤖 AI 走棋</button>
+                    <button class="btn-success" id="ai-move-btn" onclick="requestAIMove()">🤖 电脑走棋</button>
                     <button class="btn-info" id="autoplay-btn" onclick="toggleAutoPlay()">▶️ 自动对弈</button>
                     <button class="btn-primary" id="new-game-btn" onclick="newGame()">🔄 新游戏</button>
                     <button class="btn-warning" id="takeback-btn" onclick="doTakeback()">↩️ 悔棋</button>
@@ -755,26 +1123,72 @@
                 </div>
                 <div class="setting-item">
                     <label>思考时间 (Thinking Time):</label>
-                    <select id="thinking-time" onchange="updateSettings()">
+                    <select id="thinking-time" onchange="onThinkingTimeChange()">
                         <option value="3">快速 (Fast) - 3s</option>
                         <option value="5" selected>标准 (Standard) - 5s</option>
                         <option value="10">深思 (Deep) - 10s</option>
+                        <option value="random">🎲 随机（自定义上下限）</option>
                     </select>
+                    <div id="think-range" class="cb" style="display:none;margin-top:6px;">
+                        下限 <input type="number" id="think-min" min="0.5" max="60" step="0.5" value="3" onchange="onThinkRangeChange()" style="width:66px;padding:2px 4px;"> s
+                        上限 <input type="number" id="think-max" min="0.5" max="60" step="0.5" value="8" onchange="onThinkRangeChange()" style="width:66px;padding:2px 4px;"> s
+                    </div>
+                </div>
+                <div class="setting-item">
+                    <label>局时长 (Game Clock):</label>
+                    <select id="game-clock" onchange="onGameClockChange()">
+                        <option value="0" selected>不限制 (Unlimited)</option>
+                        <option value="5">5 分钟</option>
+                        <option value="10">10 分钟</option>
+                        <option value="15">15 分钟</option>
+                    </select>
+                    <div style="font-size:11px;color:#868e96;margin-top:4px;">双方各自计时，当前回合方走棋时扣除；超时判负</div>
                 </div>
                 <div class="setting-item">
                     <label class="cb"><input type="checkbox" id="disable-books" onchange="updateSettings()"> 禁用开局库 / 残局库</label>
                     <div style="font-size:11px;color:#868e96;margin-top:4px;">强制引擎搜索，便于查看 nps</div>
                 </div>
                 <div class="setting-item">
+                    <label class="cb"><input type="checkbox" id="book-think-time" checked onchange="updateSettings()"> 🧠 库阶段也思考</label>
+                    <div style="font-size:11px;color:#868e96;margin-top:4px;">命中开局库 / 残局库时，也按上方「思考时间」等待再落子（避免秒走）</div>
+                </div>
+                <div class="setting-item">
+                    <label class="cb"><input type="checkbox" id="sound-enabled" checked onchange="onSoundToggle()"> 🔊 音效（走子 / 吃子 / 将军）</label>
+                    <div style="font-size:11px;color:#868e96;margin-top:4px;">
+                        模仿天天象棋落子声 · <a href="javascript:void(0)" onclick="SoundFX.play('move')" style="color:#2b5fa8;">试听走子</a>
+                    </div>
+                </div>
+                <div class="setting-item">
+                    <label class="cb"><input type="checkbox" id="voice-enabled" checked onchange="onVoiceToggle()"> 🗣️ 语音播报（走子 / 吃子 / 将军）</label>
+                    <div style="font-size:11px;color:#868e96;margin-top:4px;">
+                        使用浏览器中文语音 · <a href="javascript:void(0)" onclick="VoiceFX.speak('check')" style="color:#2b5fa8;">试听将军</a>
+                    </div>
+                </div>
+                <div class="setting-item">
+                    <label class="cb"><input type="checkbox" id="auto-new-game" onchange="onAutoNewGameChange()"> 🔁 游戏结束自动开始新游戏</label>
+                    <div class="cb" style="margin-top:6px;">
+                        终局停留
+                        <select id="auto-new-delay" onchange="onAutoNewDelayChange()" style="width:auto;padding:2px 6px;">
+                            <option value="2">2 秒</option>
+                            <option value="3">3 秒</option>
+                            <option value="5" selected>5 秒</option>
+                            <option value="8">8 秒</option>
+                            <option value="10">10 秒</option>
+                        </select>
+                        后开新局；自动对弈模式下接着连下
+                    </div>
+                </div>
+                <div class="setting-item">
                     <label>引擎 (Engine):</label>
                     <select id="engine-select" onchange="switchEngine()">
+                        <option value="pikafish">♟️ Pikafish（NNUE 强棋力，浏览器本地）</option>
                         <option value="wasm-r6" selected>WASM R6 引擎（r6 移植，浏览器本地）</option>
                         <option value="wasm">WASM C 引擎（v1 基线，浏览器本地）</option>
                         <option value="py">Python 参考版（最慢，语义对照）</option>
                         <option value="cy">Cython 生产版（部署基线）</option>
                         <option value="evalinc">S2 合并加速版（最快，R6 判重表，较 R5 +6-11%）</option>
                     </select>
-                    <div style="font-size:11px;color:#868e96;margin-top:4px;" id="engine-note">切换时保留当前局面</div>
+                    <div style="font-size:11px;color:#868e96;margin-top:4px;" id="engine-note">切换时保留当前局面；首次选 Pikafish 需下载约 12MB 权重</div>
                 </div>
             </div>
 
@@ -786,7 +1200,10 @@
     </div>
 
     <!-- 纯前端模式：用 ?wasm=1 打开时把 /api/* 请求转到本地 WASM 引擎 -->
-    <script src="wasm/wasm_api.js"></script>
+    <!-- 资源版本号：index.html 是 no-cache 每次回源，改这里的 v 即可让整条链
+         （wasm_api.js → xq_worker.js / pikafish_worker.js → xq.js 等）立即失效，
+         不必等 Cloudflare 的 Browser Cache TTL（4h）或教用户硬刷新。 -->
+    <script src="wasm/wasm_api.js?v=20261213a"></script>
     <script>
         // 同源相对路径：本地 file:// 打开或 localhost:5000 直连时回退到旧地址，
         // 部署在 reverse proxy 子路径(/chess/)下时走相对 /chess/api，避免写死主机。
@@ -803,6 +1220,7 @@
         let lastAnimatedMove = null;  // 上次播放落子动画的 last_move，避免重复播放
         let boardCellsBuilt = false;
         let countdownTimer = null;    // AI 思考倒计时定时器
+        let currentThinkSec = 5;      // 本次实际使用的思考秒数（随机模式下每步重抽）
         let autoPlayRunning = false;  // 自动对弈是否进行中
         let autoPlayToken = 0;        // 代次令牌，停止后旧循环不得再改状态/继续走棋
         let playMode = 'human';       // 'human'=人机对战(默认) / 'auto'=自动对弈
@@ -812,6 +1230,232 @@
         let reviewIndex = 0;          // 复盘当前局面索引（0=初始局面，N=走完第 N 步）
         let reviewSnapshots = [];     // 复盘快照数组（来自 /api/history，index 0=初始）
         let reviewMoves = [];         // 复盘走法数组（与 gameState.move_history 一致）
+        let bootTimer = null;         // 引擎冷启动 watchdog 定时器
+
+        // ===== 对局计时（前端维护，兼容 WASM / 服务器两种模式）=====
+        let clockMinutes = 0;                 // 每方局时长（分钟），0=不限
+        let clockRemaining = { red: 0, black: 0 };  // 各方剩余秒数
+        let clockInterval = null;             // 每秒递减定时器
+        let clockRunning = false;             // 当前是否在计时
+        let clockLastTick = 0;                // 上次 tick 的时间戳（防后台标签页漂移）
+
+        // ===== 终局自动开新局 =====
+        // 延迟 autoNewDelay() 让用户看到结果；代次令牌保证手动干预（悔棋/复盘/切模式/手动新局）能撤销排队。
+        // resumeAuto 在"检测到终局"那一刻捕获（此时自动对弈循环尚未收尾），否则会错过继续连下。
+        let autoNewTimer = null;
+        let autoNewToken = 0;
+        let autoNewInFlight = false;  // 已触发开新局，避免失败时反复重试
+
+        function autoNewGameOn() {
+            const el = document.getElementById('auto-new-game');
+            return !!el && el.checked;
+        }
+        function autoNewDelay() {
+            const el = document.getElementById('auto-new-delay');
+            const sec = el ? parseInt(el.value, 10) : 5;
+            return (isFinite(sec) && sec >= 1 && sec <= 60 ? sec : 5) * 1000;
+        }
+        function cancelAutoNewGame() {
+            autoNewToken++;
+            if (autoNewTimer) { clearTimeout(autoNewTimer); autoNewTimer = null; }
+        }
+        function scheduleAutoNewGame() {
+            if (!autoNewGameOn() || autoNewTimer || autoNewInFlight) return;
+            const token = ++autoNewToken;
+            const resumeAuto = autoPlayRunning;
+            autoNewTimer = setTimeout(function () {
+                autoNewTimer = null;
+                if (token !== autoNewToken || !autoNewGameOn()) return;
+                autoNewInFlight = true;
+                newGame(true, resumeAuto);
+            }, autoNewDelay());
+        }
+        function onAutoNewGameChange() {
+            try { localStorage.setItem('chess_auto_new_game', autoNewGameOn() ? '1' : '0'); } catch (e) {}
+            if (!autoNewGameOn()) cancelAutoNewGame();
+        }
+        function onAutoNewDelayChange() {
+            try { localStorage.setItem('chess_auto_new_delay', document.getElementById('auto-new-delay').value); } catch (e) {}
+            // 终局展示中改等待时间：按新时长重新排队
+            if (gameState && gameState.game_over && autoNewGameOn() && !autoNewInFlight) {
+                cancelAutoNewGame();
+                scheduleAutoNewGame();
+            }
+        }
+
+        // ===== 音效：Web Audio 实时合成，模仿天天象棋的木质走子/吃子/将军声 =====
+        // 无外部音频文件，file:// 与 /chess/ 子路径部署均可工作；首次用户点击后解锁 AudioContext。
+        const SoundFX = (() => {
+            let ctx = null, noiseBuf = null;
+            let enabled = true;
+            function ac() {
+                if (!ctx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return null;
+                    ctx = new AC();
+                    const n = Math.floor(ctx.sampleRate * 0.4);
+                    noiseBuf = ctx.createBuffer(1, n, ctx.sampleRate);
+                    const d = noiseBuf.getChannelData(0);
+                    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+                }
+                if (ctx.state === 'suspended') ctx.resume();
+                return ctx;
+            }
+            // 带通白噪声：棋子撞击木盘的瞬态"嗒/啪"
+            function noiseHit(t, center, q, decay, gain) {
+                const c = ac();
+                const src = c.createBufferSource();
+                src.buffer = noiseBuf;
+                const bp = c.createBiquadFilter();
+                bp.type = 'bandpass'; bp.frequency.value = center; bp.Q.value = q;
+                const g = c.createGain();
+                g.gain.setValueAtTime(0.0001, t);
+                g.gain.exponentialRampToValueAtTime(gain, t + 0.003);
+                g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+                src.connect(bp); bp.connect(g); g.connect(c.destination);
+                src.start(t); src.stop(t + decay + 0.02);
+            }
+            // 非谐波正弦快速衰减：赋予"木头"共鸣音色
+            function tone(t, freq, decay, gain) {
+                const c = ac();
+                const o = c.createOscillator();
+                o.type = 'sine'; o.frequency.value = freq;
+                const g = c.createGain();
+                g.gain.setValueAtTime(0.0001, t);
+                g.gain.exponentialRampToValueAtTime(gain, t + 0.004);
+                g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+                o.connect(g); g.connect(c.destination);
+                o.start(t); o.stop(t + decay + 0.02);
+            }
+            function play(kind) {
+                if (!enabled) return;
+                const c = ac(); if (!c) return;
+                const t = c.currentTime + 0.005;
+                if (kind === 'move') {
+                    // 走子：轻脆一声"嗒"
+                    noiseHit(t, 1900, 1.1, 0.055, 0.22);
+                    tone(t, 430, 0.10, 0.14);
+                    tone(t, 880, 0.06, 0.07);
+                } else if (kind === 'capture') {
+                    // 吃子：两子相碰，更响更沉的"啪"
+                    noiseHit(t, 2300, 0.9, 0.055, 0.30);
+                    tone(t, 520, 0.14, 0.18);
+                    noiseHit(t + 0.045, 1300, 1.0, 0.10, 0.18);
+                    tone(t + 0.045, 760, 0.10, 0.10);
+                } else if (kind === 'check') {
+                    // 将军：重击 + 类似铜锣/铃的金属余韵，明显区别于普通走子
+                    noiseHit(t, 2600, 0.8, 0.09, 0.32);
+                    tone(t, 600, 0.18, 0.18);
+                    noiseHit(t + 0.075, 1700, 1.2, 0.14, 0.20);
+                    tone(t + 0.02, 980, 0.42, 0.085);
+                    tone(t + 0.02, 1510, 0.32, 0.055);
+                    tone(t + 0.02, 2240, 0.24, 0.035);
+                }
+            }
+            return {
+                play: play,
+                setEnabled: function (v) { enabled = !!v; },
+                isEnabled: function () { return enabled; }
+            };
+        })();
+        window.SoundFX = SoundFX;
+
+        // ===== 语音播报：中文语音合成，播报"红方走子 / 黑方吃子 / 将军" =====
+        // 无外部音频文件；浏览器不支持时静默降级为仅音效，不影响走棋。
+        const VoiceFX = (() => {
+            let enabled = true;
+            let voices = [];
+            function loadVoices() {
+                try { voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : []; } catch (e) {}
+            }
+            if ('speechSynthesis' in window) {
+                loadVoices();
+                try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) {}
+            }
+            function speak(kind, side) {
+                if (!enabled || !('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return;
+                const text = kind === 'check' ? '将军！' : (side || '') + (kind === 'capture' ? '吃子' : '走子');
+                try {
+                    window.speechSynthesis.cancel();
+                    const u = new SpeechSynthesisUtterance(text);
+                    u.lang = 'zh-CN';
+                    u.rate = 1.1;
+                    u.volume = 0.9;
+                    if (!voices.length) loadVoices();
+                    const zh = voices.find(v => /zh[-_]?CN/i.test(v.lang) || /^zh/i.test(v.lang));
+                    if (zh) u.voice = zh;
+                    window.speechSynthesis.speak(u);
+                } catch (e) {}
+            }
+            return {
+                speak: speak,
+                setEnabled: function (v) {
+                    enabled = !!v;
+                    if (!enabled) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+                },
+                isEnabled: function () { return enabled; }
+            };
+        })();
+        window.VoiceFX = VoiceFX;
+        function onSoundToggle() {
+            SoundFX.setEnabled(document.getElementById('sound-enabled').checked);
+            SoundFX.play('move');   // 开启时给一声反馈
+        }
+        function onVoiceToggle() {
+            VoiceFX.setEnabled(document.getElementById('voice-enabled').checked);
+            if (VoiceFX.isEnabled()) VoiceFX.speak('move', '红方');
+        }
+
+        // 落子音效判定用的"上一帧"状态：步数 +1 才算真实新落子（排除悔棋/切引擎/加载），
+        // 上一帧棋盘用于识别吃子（落点原本有子）。
+        let soundArmed = false;
+        let lastMoveCount = -1;
+        let prevBoardForSound = null;
+
+        // 引擎冷启动遮罩控制：'loading'=下载/实例化中，'error'=失败或超时（给出
+        // 「改用服务器引擎 / 刷新重试」出口），'hide'=真实局面已到达。
+        // 此前加载期间点击被 gameStateSynthetic 静默拒绝、页面无任何反馈，
+        // 慢网络下用户会以为"无法走棋"。
+        function setBoot(state) {
+            const el = document.getElementById('boot-loading');
+            if (!el) return;
+            if (state === 'hide') {
+                el.classList.remove('active');
+                if (bootTimer) { clearTimeout(bootTimer); bootTimer = null; }
+                return;
+            }
+            el.classList.add('active');
+            const spin = document.getElementById('boot-spinner');
+            const txt = document.getElementById('boot-text');
+            const sub = document.getElementById('boot-sub');
+            const act = document.getElementById('boot-actions');
+            if (state === 'error') {
+                if (spin) spin.style.display = 'none';
+                if (txt) txt.textContent = '⚠️ 引擎加载失败或超时';
+                if (sub) sub.style.display = 'none';
+                if (act) act.style.display = 'block';
+            } else {
+                if (spin) spin.style.display = '';
+                if (txt) txt.textContent = '引擎加载中…';
+                if (sub) sub.style.display = '';
+                if (act) act.style.display = 'none';
+            }
+        }
+
+        // worker 内部错误（wasm 下载失败、实例化失败等）→ 立即亮出错误出口
+        window.addEventListener('wasm-error', function () {
+            if (gameStateSynthetic) setBoot('error');
+        });
+
+        // Pikafish 的 NNUE 权重有 12.6MB，首次加载要几十秒。没有进度时用户只会看到
+        // "点了走棋没反应"，所以把下载进度写到引擎统计的「来源」一行。
+        window.addEventListener('wasm-progress', function (e) {
+            const p = (e && e.detail) || {};
+            if (!p.total) return;
+            const pct = Math.min(100, Math.round((p.loaded || 0) / p.total * 100));
+            const el = document.getElementById('stat-source');
+            if (el) el.textContent = '来源：引擎加载中 ' + pct + '%';
+        });
 
         const pieceNames = {
             'K': '帅', 'A': '仕', 'B': '相', 'R': '车', 'H': '马', 'C': '炮', 'P': '兵',
@@ -872,13 +1516,21 @@
             gameStateSynthetic = true;
             renderBoard();
 
+            setBoot('loading');
+            // watchdog：慢网络下 wasm/开局库可能下载很久；45 秒仍未就绪
+            // 视为失败，给出切换服务器引擎/刷新的出口（就绪后 fetchBoard 会取消）。
+            if (bootTimer) clearTimeout(bootTimer);
+            bootTimer = setTimeout(function () {
+                if (gameStateSynthetic) setBoot('error');
+            }, 45000);
+
             fetchBoard();
         }
 
         // Switch engine at runtime (keeps current board position)
-        async function switchEngine() {
+        async function switchEngine(engineIdArg) {
             const select = document.getElementById('engine-select');
-            const engineId = select.value;
+            const engineId = engineIdArg || select.value;
             const note = document.getElementById('engine-note');
             note.textContent = '切换中...';
             try {
@@ -914,17 +1566,28 @@
                 const response = await fetch(`${API_BASE}/board`);
                 gameState = await response.json();
                 gameStateSynthetic = false;
+                setBoot('hide');
                 const sel = document.getElementById('engine-select');
                 if (sel && gameState.engine_id) {
                     sel.value = gameState.engine_id;
                     document.getElementById('engine-note').textContent = '当前: ' + (gameState.engine || gameState.engine_id);
+                }
+                // 恢复上次选择的引擎：只改下拉框没用，必须真正切换（失败则保持实际引擎）
+                if (pendingEngine && gameState.engine_id && pendingEngine !== gameState.engine_id) {
+                    const target = pendingEngine;
+                    pendingEngine = null;
+                    try { await switchEngine(target); } catch (e) { console.error('restore engine failed:', e); }
+                } else {
+                    pendingEngine = null;
                 }
                 renderBoard();
                 updateStatus();
                 updateMoveHistory();
             } catch (error) {
                 console.error('Error fetching board:', error);
-                alert('无法连接到服务器。请确保运行: python chess_server.py');
+                // 不再 alert（部署环境下"请运行 python chess_server.py"有误导），
+                // 改为遮罩上的「改用服务器引擎 / 刷新重试」出口。
+                setBoot('error');
             }
         }
 
@@ -951,6 +1614,10 @@
             if (!boardCellsBuilt) buildBoardCells();
             // 复盘时渲染历史快照，否则渲染对局中的实时局面
             const S = reviewing ? reviewSnapshots[reviewIndex] : gameState;
+            // 音效判定：步数 +1 且非复盘/占位帧才算真实新落子（排除悔棋/切引擎/加载）
+            const isLive = !reviewing && !gameStateSynthetic;
+            const moveCount = (S.move_history || []).length;
+            const isNewMove = isLive && moveCount === lastMoveCount + 1;
 
             // 只更新棋子：对比并复用已有 piece 节点，避免整体重建
             for (let row = 9; row >= 0; row--) {
@@ -976,18 +1643,36 @@
                 }
             }
 
-            // 清除上一帧高亮（只清这几类的 class，不重建 DOM）
+            // 清除上一帧高亮/动效 class（只清这几类，不重建 DOM）
             document.querySelectorAll('.cell').forEach(c =>
-                c.classList.remove('last-move', 'from', 'last-red', 'last-black', 'selected', 'legal-move'));
-            document.querySelectorAll('.piece.just-landed').forEach(p =>
-                p.classList.remove('just-landed'));
+                c.classList.remove('last-move', 'from', 'last-red', 'last-black',
+                                   'selected', 'legal-move', 'in-check', 'just-captured'));
+            document.querySelectorAll('.piece.just-landed, .piece.just-captured').forEach(p =>
+                p.classList.remove('just-landed', 'just-captured'));
+
+            // 将军：给当前被将一方的将/帅加脉冲高亮（复盘时不加）
+            if (S.in_check && !reviewing) {
+                const kingChar = S.current_player === 'red' ? 'K' : 'k';
+                for (let r = 0; r < 10; r++) {
+                    let found = false;
+                    for (let c = 0; c < 9; c++) {
+                        if (S.board[r][c] === kingChar) {
+                            const kingCell = findCell(r, c);
+                            if (kingCell) kingCell.classList.add('in-check');
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) break;
+                }
+            }
 
             // Highlight last move：起点淡虚线、落点发光环（按走子方着色），新落子弹跳动画
             if (S.last_move) {
                 const [fromRow, fromCol, toRow, toCol] = S.last_move;
                 const fromCell = findCell(fromRow, fromCol);
                 const toCell = findCell(toRow, toCol);
-                // 落点棋子大小写判断走子方：大写=红(你)，小写=黑(AI)
+                // 落点棋子大小写判断走子方：大写=红方，小写=黑方
                 const landedPiece = S.board[toRow][toCol];
                 const sideClass = (landedPiece !== '.' && landedPiece === landedPiece.toLowerCase())
                     ? 'last-black' : 'last-red';
@@ -997,11 +1682,32 @@
                 // 仅当 last_move 变化（真正新落子）时播放一次动画；复盘翻阅不播动画
                 const key = S.last_move.join(',');
                 if (!reviewing && key !== lastAnimatedMove) {
-                    const landedPiece = toCell && toCell.querySelector('.piece');
-                    if (landedPiece) {
+                    const pieceEl = toCell && toCell.querySelector('.piece');
+                    const before = prevBoardForSound && prevBoardForSound[toRow]
+                        ? prevBoardForSound[toRow][toCol] : null;
+                    const captured = !!(before && before !== '.');
+                    if (pieceEl) {
                         // 强制 reflow 让动画可重复触发
-                        void landedPiece.offsetWidth;
-                        landedPiece.classList.add('just-landed');
+                        void pieceEl.offsetWidth;
+                        pieceEl.classList.add(captured ? 'just-captured' : 'just-landed');
+                    }
+                    if (captured && toCell) toCell.classList.add('just-captured');
+
+                    // 将军优先，其次吃子，最后普通走子；音效 + 语音只随真实新落子触发
+                    const kind = S.in_check ? 'check' : (captured ? 'capture' : 'move');
+                    if (isNewMove && soundArmed && prevBoardForSound) {
+                        SoundFX.play(kind);
+                        const mover = (landedPiece !== '.' && landedPiece === landedPiece.toUpperCase())
+                            ? '红方' : '黑方';
+                        VoiceFX.speak(kind, mover);
+                    }
+                    if (S.in_check && isNewMove) {
+                        const flash = document.getElementById('check-flash');
+                        if (flash) {
+                            flash.classList.remove('show');
+                            void flash.offsetWidth;
+                            flash.classList.add('show');
+                        }
                     }
                     lastAnimatedMove = key;
                 }
@@ -1015,6 +1721,13 @@
                     const cell = findCell(toRow, toCol);
                     if (cell) cell.classList.add('legal-move');
                 });
+            }
+
+            // 保存本帧快照供下一次落子判定：首帧真实局面仅"武装"音效，不播放
+            if (isLive) {
+                lastMoveCount = moveCount;
+                prevBoardForSound = S.board.map(row => row.slice());
+                soundArmed = true;
             }
         }
 
@@ -1135,6 +1848,7 @@
 
         // Make move
         async function makeMove(startRow, startCol, endRow, endCol) {
+            const token = aiAutoToken;   // 新开局/超时/认输会递增，旧响应不得再改棋盘
             try {
                 const response = await fetch(`${API_BASE}/move`, {
                     method: 'POST',
@@ -1150,6 +1864,7 @@
                 const data = await response.json();
 
                 if (data.success) {
+                    if (token !== aiAutoToken || gameState.game_over) return; // 期间超时/新开局/认输
                     gameState = data;
                     renderBoard();
                     updateStatus();
@@ -1167,23 +1882,26 @@
             }
         }
 
-        // AI 思考倒计时：从设置的基础思考时间逐秒递减。引擎实际用自适应时间
-        // （开局更短、被将更长），故此为"预计用时"提示；到 0 显示"整理中…"。
+        // 倒计时：从设置的基础思考时间逐秒递减，提示文案只标"红方时间 / 黑方时间"。
+        // 引擎实际用自适应时间（开局更短、被将更长），故此为"预计用时"提示。
         function startCountdown() {
             const el = document.getElementById('countdown');
             const txt = document.getElementById('loading-text');
-            const secs = parseInt(document.getElementById('thinking-time').value) || 5;
+            const secs = currentThinkSec > 0 ? currentThinkSec : 5;
+            const fmt = (n) => (Math.round(n * 10) / 10) + 's';
+            const side = gameState && gameState.current_player === 'black' ? '黑方' : '红方';
+            const label = side + '时间';
             let remain = secs;
-            el.textContent = remain + 's';
-            txt.textContent = 'AI 思考中...';
+            el.textContent = fmt(remain);
+            txt.textContent = label;
             stopCountdown();
             countdownTimer = setInterval(() => {
                 remain -= 1;
                 if (remain > 0) {
-                    el.textContent = remain + 's';
+                    el.textContent = fmt(remain);
                 } else {
                     el.textContent = '···';
-                    txt.textContent = 'AI 整理中...';
+                    txt.textContent = label;
                     clearInterval(countdownTimer);
                     countdownTimer = null;
                 }
@@ -1208,11 +1926,15 @@
         // 人机对战：轮到 AI 时自动走一步（带 loading 反馈；令牌防旧请求覆盖新开局）
         async function autoRespondAI() {
             const token = ++aiAutoToken;
+            await updateSettings(true);   // 随机模式每步重抽思考时间并下发给引擎
+            if (token !== aiAutoToken) return;
             showAIThinking(true);
             try {
+                const t0 = Date.now();
                 const response = await fetch(`${API_BASE}/ai_move`, { method: 'POST' });
                 const data = await response.json();
-                if (data.success && token === aiAutoToken) {
+                await waitBookThink(t0, data);   // 库命中时补足剩余思考时间
+                if (data.success && token === aiAutoToken && !gameState.game_over) {
                     gameState = data;
                     renderBoard();
                     updateStatus();
@@ -1232,24 +1954,28 @@
                 return;
             }
             const token = ++aiAutoToken;
+            await updateSettings(true);   // 随机模式每步重抽思考时间并下发给引擎
+            if (token !== aiAutoToken) return;
             showAIThinking(true);
             try {
+                const t0 = Date.now();
                 const response = await fetch(`${API_BASE}/ai_move`, {
                     method: 'POST'
                 });
                 const data = await response.json();
+                await waitBookThink(t0, data);   // 库命中时补足剩余思考时间
                 if (data.success) {
-                    if (token !== aiAutoToken) return; // 已被新开局/新请求取代
+                    if (token !== aiAutoToken || gameState.game_over) return; // 已被超时/新开局/新请求取代
                     gameState = data;
                     renderBoard();
                     updateStatus();
                     updateMoveHistory();
                 } else {
-                    alert(data.error || 'AI无法走棋');
+                    alert(data.error || '电脑无法走棋');
                 }
             } catch (error) {
                 console.error('Error requesting AI move:', error);
-                alert('AI请求失败');
+                alert('电脑请求失败');
             } finally {
                 if (token === aiAutoToken) showAIThinking(false);
             }
@@ -1257,8 +1983,11 @@
 
         // 模式切换：人机 / 自动对弈
         function onModeChange() {
+            cancelAutoNewGame();          // 手动切换模式视为干预，撤销排队中的自动新局
             playMode = document.getElementById('mode-select').value;
-            document.getElementById('autoplay-btn').disabled = (playMode === 'human');
+            // 「自动对弈」按钮始终保持可点：点击时会自动切到自动对弈模式（见 toggleAutoPlay）。
+            // 此前在人机模式下把它禁用，用户点了毫无反馈，只会以为"AI 红方不走子"。
+            document.getElementById('autoplay-btn').disabled = false;
             const colorSel = document.getElementById('human-color');
             if (colorSel) colorSel.disabled = (playMode !== 'human');
             if (autoPlayRunning) { // 离开自动对弈模式时，停掉进行中的自动对弈
@@ -1270,6 +1999,7 @@
 
         // 执子切换：重新渲染；若开局即轮到 AI（人执黑）则先由 AI 走一步
         function onHumanColorChange() {
+            cancelAutoNewGame();
             humanColor = document.getElementById('human-color').value;
             renderBoard();
             if (playMode === 'human' && gameState && !gameState.game_over &&
@@ -1298,8 +2028,12 @@
 
         // 单步 AI 走棋（不显示遮罩/倒计时，供自动对弈循环调用）
         async function aiStepOnce() {
+            // 自动对弈不会每步调 updateSettings（无需重发设置），但库阶段等待
+            // 必须在页面侧补齐：旧版引擎脚本被缓存时，服务端/WASM 都不会等。
+            const t0 = Date.now();
             const response = await fetch(`${API_BASE}/ai_move`, { method: 'POST' });
             const data = await response.json();
+            await waitBookThink(t0, data);
             if (data.success) {
                 gameState = data;
                 renderBoard();
@@ -1307,11 +2041,17 @@
                 updateMoveHistory();
                 return true;
             }
+            if (data && data.error) console.error('[auto play] ai_move failed:', data.error);
             return false; // 终局或无合法走法
         }
 
         async function toggleAutoPlay() {
-            if (playMode !== 'auto') return; // 自动对弈仅在 auto 模式可用
+            if (playMode !== 'auto') {
+                // 人机模式下点「自动对弈」= 用户想让双方都由 AI 连下，直接切模式并开始
+                const sel = document.getElementById('mode-select');
+                if (sel) { sel.value = 'auto'; onModeChange(); }
+            }
+            if (playMode !== 'auto') return; // 异常兜底
             if (autoPlayRunning) {
                 // 停止：令牌自增令旧循环失效
                 autoPlayRunning = false;
@@ -1347,42 +2087,46 @@
             }
         }
 
-        // New game
-        async function newGame() {
-            if (confirm('开始新游戏? (Start new game?)')) {
-                try {
-                    const response = await fetch(`${API_BASE}/new_game`, {
-                        method: 'POST'
-                    });
-                    gameState = await response.json();
-                    selectedPiece = null;
-                    legalMoves = [];
-                    aiAutoToken++;        // 作废旧的自动应子请求，避免覆盖新开局
-                    // 新开局退出复盘并清空历史快照
-                    reviewing = false;
-                    reviewIndex = 0;
-                    reviewSnapshots = [];
-                    reviewMoves = [];
-                    const rbar = document.getElementById('review-bar');
-                    if (rbar) rbar.style.display = 'none';
-                    onModeChange();        // 恢复模式相关按钮状态（并停掉残留自动对弈）
-                    renderBoard();
-                    updateStatus();
-                    updateMoveHistory();
-                    // 人类执黑时：新开局即轮到 AI(红)，先由 AI 走一步
-                    if (playMode === 'human' && humanColor === 'black' &&
-                        gameState && !gameState.game_over && gameState.current_player !== humanColor) {
-                        autoRespondAI();
-                    }
-                } catch (error) {
-                    console.error('Error starting new game:', error);
+        // New game：skipConfirm=终局自动开新局时跳过确认框；resumeAuto=开完后继续自动对弈
+        async function newGame(skipConfirm, resumeAuto) {
+            if (!skipConfirm && !confirm('开始新游戏? (Start new game?)')) return;
+            cancelAutoNewGame();          // 手动/自动开新局都撤销排队中的自动新局
+            try {
+                const response = await fetch(`${API_BASE}/new_game`, { method: 'POST' });
+                gameState = await response.json();
+                playNewGameFx();          // 棋盘回弹 + "新局开始"闪现，并清掉终局大字
+                selectedPiece = null;
+                legalMoves = [];
+                aiAutoToken++;            // 作废旧的自动应子请求，避免覆盖新开局
+                // 新开局退出复盘并清空历史快照
+                reviewing = false;
+                reviewIndex = 0;
+                reviewSnapshots = [];
+                reviewMoves = [];
+                const rbar = document.getElementById('review-bar');
+                if (rbar) rbar.style.display = 'none';
+                onModeChange();           // 恢复模式相关按钮状态（并停掉残留自动对弈）
+                renderBoard();
+                updateStatus();
+                updateMoveHistory();
+                if (typeof resetClocks === 'function') resetClocks();   // 新局重置双方计时
+                // 人类执黑时：新开局即轮到 AI(红)，先由 AI 走一步
+                if (playMode === 'human' && humanColor === 'black' &&
+                    gameState && !gameState.game_over && gameState.current_player !== humanColor) {
+                    autoRespondAI();
                 }
+                autoNewInFlight = false;
+                if (resumeAuto && playMode === 'auto') toggleAutoPlay();  // 自动对弈接着连下
+            } catch (error) {
+                console.error('Error starting new game:', error);
+                // 失败时保持 autoNewInFlight=true，避免终局反复重试
             }
         }
 
         // ===== 悔棋 / 复盘 =====
         // 悔棋：人机模式下退到"轮到人类"的位置（人类刚走完退 1 步；AI 已应子则退 2 步）。
         async function doTakeback() {
+            cancelAutoNewGame();          // 悔棋：撤销终局后排队的自动新局
             if (!gameState) return;
             let count = 1;
             if (playMode === 'human') {
@@ -1451,6 +2195,7 @@
         }
 
         async function enterReview() {
+            cancelAutoNewGame();          // 复盘：撤销终局后排队的自动新局
             if (!gameState) return;
             autoPlayToken++;            // 让正在跑的自动对弈循环自行退出
             autoPlayRunning = false;
@@ -1520,6 +2265,7 @@
 
         // 复盘状态栏：显示当前查看到第几步、轮到谁
         function updateReviewStatus() {
+            hideResultFlash();          // 复盘时不盖终局大字
             const playerSpan = document.getElementById('current-player');
             const statusSpan = document.getElementById('game-status');
             const posEl = document.getElementById('review-pos');
@@ -1560,10 +2306,44 @@
                 const label = s.source === 'pro_book' ? '职业开局库'
                             : s.source === 'opening_book' ? '开局库'
                             : s.source.indexOf('egtb') === 0 ? '残局库' : s.source;
-                set('stat-time', '0<small> s</small>');
+                // 勾选「库阶段也思考」时库命中会真的等满预算（服务端 _book_think_pause
+                // 或页面侧 waitBookThink 把 s.time 写回预算），这里要显示真实等待秒数，
+                // 否则永远是 0 s，用户会以为选项没生效。
+                const bookSec = Number(s.time);
+                set('stat-time', (isFinite(bookSec) && bookSec > 0 ? bookSec.toFixed(2) : '0') + '<small> s</small>');
                 set('stat-nps', '—'); set('stat-depth', '—'); set('stat-nodes', '—');
                 document.getElementById('stat-source').textContent = '来源：' + label + '（未搜索）';
             }
+        }
+
+        // 终局大字：盖在棋盘上（专注模式下侧栏隐藏时也能看到），重播时强制 reflow
+        function showResultFlash(text, draw) {
+            const el = document.getElementById('result-flash');
+            if (!el) return;
+            el.textContent = text;
+            el.classList.toggle('draw', !!draw);
+            el.classList.remove('show');
+            void el.offsetWidth;
+            el.classList.add('show');
+        }
+        function hideResultFlash() {
+            const el = document.getElementById('result-flash');
+            if (el) el.classList.remove('show');
+        }
+        function playNewGameFx() {
+            const board = document.querySelector('.board');
+            if (board) {
+                board.classList.remove('new-game');
+                void board.offsetWidth;
+                board.classList.add('new-game');
+            }
+            const ng = document.getElementById('newgame-flash');
+            if (ng) {
+                ng.classList.remove('show');
+                void ng.offsetWidth;
+                ng.classList.add('show');
+            }
+            hideResultFlash();
         }
 
         function updateStatus() {
@@ -1591,6 +2371,7 @@
 
             // Update status
             if (gameState.game_over) {
+                if (typeof stopClock === 'function') stopClock();   // 终局停表（将杀/认输/超时）
                 statusSpan.textContent = '游戏结束';
                 if (gameState.winner === 'draw') {
                     const why = gameState.end_reason === '60_moves' ? ' (自然限着)'
@@ -1604,16 +2385,24 @@
                         why = `（${loser} 认输）`;
                     } else if (gameState.end_reason === 'perpetual_check') {
                         why = '（长将判负）';
+                    } else if (gameState.end_reason === 'timeout') {
+                        why = `（${loser} 超时）`;
                     } else {
                         why = '';
                     }
                     gameOverMsg.textContent = `🏆 ${winner} 获胜!${why} (${gameState.winner.toUpperCase()} wins!)`;
                 }
+                showResultFlash(gameState.winner === 'draw'
+                    ? '🤝 和棋'
+                    : '🏆 ' + (gameState.winner === 'red' ? '红方' : '黑方') + ' 获胜',
+                    gameState.winner === 'draw');
                 gameOverMsg.classList.add('show');
                 checkWarning.classList.remove('show');
+                scheduleAutoNewGame();
             } else {
                 statusSpan.textContent = '进行中';
                 gameOverMsg.classList.remove('show');
+                hideResultFlash();
 
                 if (gameState.in_check) {
                     checkWarning.classList.add('show');
@@ -1660,33 +2449,660 @@
             historyList.scrollTop = historyList.scrollHeight;
         }
 
-        // Update settings
-        async function updateSettings() {
-            const searchDepth = parseInt(document.getElementById('search-depth').value);
-            const thinkingTime = parseInt(document.getElementById('thinking-time').value);
+        // ===== 思考时间：固定档位或随机区间（每步重抽，0.1s 精度） =====
+        function isRandomThink() {
+            const el = document.getElementById('thinking-time');
+            return !!el && el.value === 'random';
+        }
+        function clampThinkSec(v) {
+            let n = parseFloat(v);
+            if (!isFinite(n)) n = 5;
+            return Math.round(Math.max(0.5, Math.min(60, n)) * 10) / 10;
+        }
+        function pickThinkSec() {
+            if (!isRandomThink()) {
+                const n = parseInt(document.getElementById('thinking-time').value, 10);
+                return clampThinkSec(isFinite(n) ? n : 5);
+            }
+            let lo = clampThinkSec(document.getElementById('think-min').value);
+            let hi = clampThinkSec(document.getElementById('think-max').value);
+            if (lo > hi) { const t = lo; lo = hi; hi = t; }
+            return Math.round((lo + Math.random() * (hi - lo)) * 10) / 10;
+        }
+        function syncThinkRangeUI() {
+            const box = document.getElementById('think-range');
+            if (box) box.style.display = isRandomThink() ? 'block' : 'none';
+        }
+        function onThinkingTimeChange() {
+            syncThinkRangeUI();
+            try { localStorage.setItem('chess_thinking_mode', document.getElementById('thinking-time').value); } catch (e) {}
+            updateSettings();
+        }
+        function onThinkRangeChange() {
+            let lo = clampThinkSec(document.getElementById('think-min').value);
+            let hi = clampThinkSec(document.getElementById('think-max').value);
+            if (lo > hi) { const t = lo; lo = hi; hi = t; }
+            document.getElementById('think-min').value = lo;
+            document.getElementById('think-max').value = hi;
+            try {
+                localStorage.setItem('chess_think_min', String(lo));
+                localStorage.setItem('chess_think_max', String(hi));
+            } catch (e) {}
+            updateSettings();
+        }
 
+        // Update settings；onlyThink=true 时只发 thinking_time（随机模式每步重抽）
+        async function updateSettings(onlyThink) {
+            const thinkingTime = pickThinkSec();
+            currentThinkSec = thinkingTime;
+            // 库阶段思考时间：勾选时与搜索阶段用同一预算，关闭时下发 0（秒走）。
+            // onlyThink 分支也要带，随机模式下每步重抽后库阶段才能同步更新。
+            const bookThinkEl = document.getElementById('book-think-time');
+            const bookThinkTime = (bookThinkEl && bookThinkEl.checked) ? thinkingTime : 0;
+            let body;
+            if (onlyThink) {
+                body = { thinking_time: thinkingTime, book_think_time: bookThinkTime };
+            } else {
+                const noBook = document.getElementById('disable-books').checked;
+                body = {
+                    search_depth: parseInt(document.getElementById('search-depth').value, 10),
+                    thinking_time: thinkingTime,
+                    book_think_time: bookThinkTime,
+                    use_opening_book: !noBook,
+                    use_pro_book: !noBook,
+                    use_endgame_book: !noBook
+                };
+            }
             try {
                 await fetch(`${API_BASE}/settings`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        search_depth: searchDepth,
-                        thinking_time: thinkingTime,
-                        use_opening_book: !document.getElementById('disable-books').checked,
-                        use_pro_book: !document.getElementById('disable-books').checked,
-                        use_endgame_book: !document.getElementById('disable-books').checked
-                    })
+                    body: JSON.stringify(body)
                 });
             } catch (error) {
                 console.error('Error updating settings:', error);
             }
+            return thinkingTime;
+        }
+
+        // ===== 库阶段也思考：页面侧兜底 =====
+        // 引擎/服务端命中开局库/残局库时本来会自己等（WASM 的 aiMoveWithDelay、
+        // Flask 的 _book_think_pause），但那条链依赖"线上跑的正是新代码"：
+        // 浏览器缓存了旧的 xq_worker.js（里面直接调同步 aiMove()）时，库命中
+        // 仍然秒回，选项看起来完全没生效。这里按实际耗时补足剩余等待——
+        // 若引擎已经等过（spent ≈ budget）则不会再等，不会双重延迟。
+        const BOOK_SOURCES = {
+            pro_book: 1, opening_book: 1, classic_book: 1, endgame: 1,
+            egtb: 1, 'egtb:local': 1, 'egtb:cloud': 1,
+        };
+        function isBookSource(src) {
+            const s = String(src || '');
+            return !!BOOK_SOURCES[s] || s.indexOf('egtb') === 0;
+        }
+        function bookThinkBudget() {
+            const el = document.getElementById('book-think-time');
+            if (!el || !el.checked) return 0;
+            const sec = Number(currentThinkSec);
+            return isFinite(sec) && sec > 0 ? sec : 0;
+        }
+        async function waitBookThink(t0, data) {
+            const budget = bookThinkBudget();
+            if (budget <= 0) return;
+            const st = (data && data.search_stats) || {};
+            if (!isBookSource(st.source)) return;
+            const spent = Math.max((Date.now() - t0) / 1000, Number(st.time) || 0);
+            const remain = budget - spent;
+            if (remain <= 0.05) return;
+            await new Promise(r => setTimeout(r, remain * 1000));
+            // 让「思考时间」显示完整预算，否则库阶段永远是 0.0s
+            if (data.search_stats) data.search_stats.time = Math.round(budget * 1000) / 1000;
+        }
+
+        // ===== 卡片显隐：每个 .game-section 都能单独收起，状态记到 localStorage =====
+        const CARD_HIDE_KEY = 'chess_hidden_cards_v1';
+        const FOCUS_MODE_KEY = 'chess_focus_mode_v1';
+        let hiddenCards = new Set();
+        try {
+            const saved = JSON.parse(localStorage.getItem(CARD_HIDE_KEY) || '[]');
+            if (Array.isArray(saved)) hiddenCards = new Set(saved);
+        } catch (e) { /* file:// 或隐私模式无 localStorage：忽略 */ }
+        let focusMode = false;
+        try { focusMode = localStorage.getItem(FOCUS_MODE_KEY) === '1'; } catch (e) {}
+
+        function saveCardState() {
+            try { localStorage.setItem(CARD_HIDE_KEY, JSON.stringify([...hiddenCards])); } catch (e) {}
+        }
+        // <details> 关闭时不渲染 summary 以外的子元素，恢复条会一起消失；
+        // 隐藏时强制 open 并记住原状态，展开后还原。
+        function applyCardHidden(card, hidden) {
+            card.classList.toggle('card-hidden', hidden);
+            if (card.tagName === 'DETAILS') {
+                if (hidden) {
+                    if (card.dataset.prevOpen === undefined) card.dataset.prevOpen = card.open ? '1' : '0';
+                    card.open = true;
+                } else {
+                    if (card.dataset.prevOpen === '0') card.open = false;
+                    delete card.dataset.prevOpen;
+                }
+            }
+        }
+        function setCardHidden(key, hidden) {
+            const card = document.querySelector('.game-section[data-card-key="' + key + '"]');
+            if (!card) return;
+            applyCardHidden(card, hidden);
+            if (hidden) hiddenCards.add(key); else hiddenCards.delete(key);
+            saveCardState();
+        }
+        // 专注模式：只留棋盘，标题栏与左右面板由 body.focus-mode 的 CSS 隐藏。
+        // 与单卡隐藏互不干扰：切换专注模式不会改动各自的 localStorage 状态；
+        // 若棋盘之前被单卡按钮隐藏了，专注模式期间临时展开，退出后恢复原状。
+        let boardHiddenBeforeFocus = false;
+        function applyFocusMode(on) {
+            focusMode = !!on;
+            const board = document.querySelector('.game-section[data-card-key="board"]');
+            if (focusMode) {
+                boardHiddenBeforeFocus = !!board && board.classList.contains('card-hidden');
+                if (board) applyCardHidden(board, false);
+            } else if (board && boardHiddenBeforeFocus) {
+                applyCardHidden(board, true);
+                boardHiddenBeforeFocus = false;
+            }
+            document.body.classList.toggle('focus-mode', focusMode);
+            updateToggleAllLabel();
+            try { localStorage.setItem(FOCUS_MODE_KEY, focusMode ? '1' : '0'); } catch (e) {}
+        }
+        function updateToggleAllLabel() {
+            const link = document.getElementById('toggle-cards-link');
+            if (!link) return;
+            link.textContent = focusMode ? '👀' : '🙈 仅看棋盘';
+            link.title = focusMode ? '恢复棋盘以外的全部内容' : '一键隐藏棋盘以外的全部内容';
+        }
+        function toggleAllCards() {
+            applyFocusMode(!focusMode);
+        }
+        function initCardToggles() {
+            const cards = [...document.querySelectorAll('.game-section')];
+            cards.forEach(card => {
+                let key = 'status', title = '🎛️ 状态与操作';
+                if (card.classList.contains('board-container')) {
+                    key = 'board'; title = '♟️ 棋盘';
+                } else if (card.classList.contains('settings-panel')) {
+                    key = 'settings'; title = '⚙️ 设置';
+                } else if (card.classList.contains('move-history')) {
+                    key = 'history'; title = '📜 历史记录';
+                }
+                card.dataset.cardKey = key;
+
+                const hideBtn = document.createElement('button');
+                hideBtn.type = 'button';
+                hideBtn.className = 'card-hide-btn';
+                hideBtn.title = '隐藏' + title;
+                hideBtn.textContent = '−';
+                hideBtn.onclick = (e) => { e.stopPropagation(); setCardHidden(key, true); };
+                card.appendChild(hideBtn);
+
+                const bar = document.createElement('div');
+                bar.className = 'card-restore';
+                bar.tabIndex = 0;
+                bar.title = '显示' + title;
+                const t = document.createElement('span');
+                t.textContent = title;
+                const hint = document.createElement('span');
+                hint.className = 'card-restore-hint';
+                hint.textContent = '点击展开';
+                bar.appendChild(t); bar.appendChild(hint);
+                bar.onclick = () => setCardHidden(key, false);
+                bar.onkeydown = (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault(); setCardHidden(key, false);
+                    }
+                };
+                card.appendChild(bar);
+
+                if (hiddenCards.has(key)) applyCardHidden(card, true);
+            });
+            applyFocusMode(focusMode);
+        }
+
+        // ===== 设置持久化：所有面板选项存 localStorage，重开页面不重置 =====
+        // 新选项统一走这里；thinking-time/棋钟等沿用旧 key，兼容已有本地数据。
+        const PERSIST_SPEC = [
+            { id: 'mode-select',    key: 'chess_opt_mode' },
+            { id: 'human-color',    key: 'chess_opt_human_color' },
+            { id: 'search-depth',   key: 'chess_opt_search_depth' },
+            { id: 'disable-books',  key: 'chess_opt_disable_books', kind: 'checked' },
+            { id: 'book-think-time', key: 'chess_opt_book_think_time', kind: 'checked' },
+            { id: 'sound-enabled',  key: 'chess_opt_sound', kind: 'checked' },
+            { id: 'voice-enabled',  key: 'chess_opt_voice', kind: 'checked' },
+            { id: 'engine-select',  key: 'chess_opt_engine' },
+            { id: 'thinking-time',  key: 'chess_thinking_mode' },
+            { id: 'think-min',      key: 'chess_think_min' },
+            { id: 'think-max',      key: 'chess_think_max' },
+            { id: 'auto-new-game',  key: 'chess_auto_new_game', kind: 'checked' },
+            { id: 'auto-new-delay', key: 'chess_auto_new_delay' },
+            { id: 'game-clock',     key: 'chess_game_clock_min_v1' },
+        ];
+        let pendingEngine = null;   // 首帧 fetchBoard 后真正切到上次的引擎
+        function restoreOptions() {
+            PERSIST_SPEC.forEach(function (spec) {
+                const el = document.getElementById(spec.id);
+                if (!el) return;
+                let v;
+                try { v = localStorage.getItem(spec.key); } catch (e) { return; }
+                if (v === null || v === undefined) return;
+                if (spec.kind === 'checked') {
+                    el.checked = (v === '1');
+                } else {
+                    // 选项可能已不可用（如服务端引擎被移除），此时保留 HTML 默认值
+                    if (el.tagName === 'SELECT' &&
+                        !Array.prototype.some.call(el.options, function (o) { return o.value === v; })) return;
+                    el.value = v;
+                }
+            });
+            humanColor = document.getElementById('human-color').value;
+            SoundFX.setEnabled(document.getElementById('sound-enabled').checked);
+            VoiceFX.setEnabled(document.getElementById('voice-enabled').checked);
+            const es = document.getElementById('engine-select');
+            if (es && es.value) pendingEngine = es.value;
+        }
+        function saveOptions() {
+            PERSIST_SPEC.forEach(function (spec) {
+                const el = document.getElementById(spec.id);
+                if (!el) return;
+                try {
+                    localStorage.setItem(spec.key, spec.kind === 'checked'
+                        ? (el.checked ? '1' : '0') : el.value);
+                } catch (e) {}
+            });
         }
 
         // Initialize on load：仅渲染当前局面，不自动走子；按默认模式刷新按钮状态
         window.onload = function () {
+            restoreOptions();
+            try {
+                document.getElementById('auto-new-game').checked =
+                    localStorage.getItem('chess_auto_new_game') === '1';
+                const delayEl = document.getElementById('auto-new-delay');
+                const savedDelay = localStorage.getItem('chess_auto_new_delay');
+                if (delayEl && savedDelay &&
+                    [...delayEl.options].some(function (o) { return o.value === savedDelay; })) {
+                    delayEl.value = savedDelay;
+                }
+                const modeEl = document.getElementById('thinking-time');
+                const savedMode = localStorage.getItem('chess_thinking_mode');
+                if (modeEl && savedMode &&
+                    [...modeEl.options].some(function (o) { return o.value === savedMode; })) {
+                    modeEl.value = savedMode;
+                }
+                const minEl = document.getElementById('think-min');
+                const maxEl = document.getElementById('think-max');
+                const savedMin = localStorage.getItem('chess_think_min');
+                const savedMax = localStorage.getItem('chess_think_max');
+                if (minEl && savedMin) minEl.value = clampThinkSec(savedMin);
+                if (maxEl && savedMax) maxEl.value = clampThinkSec(savedMax);
+            } catch (e) {}
+            syncThinkRangeUI();
+            currentThinkSec = pickThinkSec();
+            updateSettings();     // 同步思考时间给引擎（随机模式先抽一次）
             initBoard();
             onModeChange();
+            initCardToggles();
+            initNoteBox();
+            document.addEventListener('change', function (e) {
+                if (e.target && e.target.id &&
+                    PERSIST_SPEC.some(function (s) { return s.id === e.target.id; })) saveOptions();
+            });
         };
+    </script>
+
+    <script>
+    // ===== 棋盘底部浮动记事框：输入 / 拖拽 / 缩放 / 自动保存 =====
+    (function () {
+        const KEY = 'chess_note_box_v1';
+        const box = document.getElementById('note-box');
+        const head = document.getElementById('note-head');
+        const text = document.getElementById('note-text');
+        const grip = document.getElementById('note-resize');
+        const restore = document.getElementById('note-restore');
+        const btnMin = document.getElementById('note-min');
+        const btnClose = document.getElementById('note-close');
+        const btnFontDec = document.getElementById('note-font-dec');
+        const btnFontInc = document.getElementById('note-font-inc');
+        if (!box || !head || !text || !grip) return;
+
+        let state = { left: 0, top: 0, width: 320, height: 170, value: '', hidden: false, fontSize: 13 };
+        try {
+            const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+            if (saved && typeof saved === 'object') Object.assign(state, saved);
+        } catch (e) {}
+
+        // 默认位置：棋盘卡正下方；若从未保存过位置则按棋盘实时计算
+        function placeDefault() {
+            const board = document.querySelector('.board-container');
+            const r = board ? board.getBoundingClientRect() : null;
+            const left = r ? Math.min(r.left, window.innerWidth - state.width - 12) : 100;
+            const top = r ? Math.min(r.bottom + 10, window.innerHeight - state.height - 12)
+                          : window.innerHeight - state.height - 60;
+            state.left = Math.max(8, left);
+            state.top = Math.max(8, top);
+        }
+
+        function apply() {
+            box.style.left = state.left + 'px';
+            box.style.top = state.top + 'px';
+            box.style.width = state.width + 'px';
+            box.style.height = state.height + 'px';
+            text.value = state.value || '';
+            text.style.fontSize = (state.fontSize || 13) + 'px';
+            const hidden = !!state.hidden;
+            box.style.display = hidden ? 'none' : 'flex';
+            restore.style.display = hidden ? 'block' : 'none';
+        }
+
+        function save() {
+            try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+        }
+
+        // 把保存的尺寸/坐标夹回当前视口。历史缺陷：以前只在 resize 时夹位置，
+        // 于是"在更大的窗口里拖到右下角 → 换到小窗/换显示器/改缩放"后，保存的
+        // left/top 落在视口外，看起来就是"记事框不见了"（hidden 才显示 restore
+        // 按钮，此时连找回的入口都没有）。
+        const MIN_W = 180, MIN_H = 96;
+        function clampIntoView() {
+            const toNum = function (v, dft) {
+                const n = Number(v);
+                return isFinite(n) ? n : dft;
+            };
+            const vw = Math.max(MIN_W, window.innerWidth || 1024);
+            const vh = Math.max(MIN_H, window.innerHeight || 768);
+            state.width = Math.max(MIN_W, Math.min(2000, Math.round(toNum(state.width, 320))));
+            state.height = Math.max(MIN_H, Math.min(1200, Math.round(toNum(state.height, 170))));
+            // 尺寸超出视口时也要收进来，否则左边贴在 0 也只能看到一角
+            state.width = Math.min(state.width, vw - 8);
+            state.height = Math.min(state.height, vh - 8);
+            const maxLeft = Math.max(0, vw - state.width - 4);
+            const maxTop = Math.max(0, vh - state.height - 4);
+            state.left = Math.max(0, Math.min(Math.round(toNum(state.left, 8)), maxLeft));
+            state.top = Math.max(0, Math.min(Math.round(toNum(state.top, 8)), maxTop));
+            state.fontSize = Math.max(10, Math.min(32, Math.round(toNum(state.fontSize, 13))));
+        }
+
+        // ===== 极简模式：一段时间无操作后隐藏标题、背景透明，只剩文字 =====
+        // 复盘时把记事当便签贴着棋盘看，标题栏和边框只会挡视线。判定用"无操作"，
+        // 鼠标停在框上或正在输入时不收；移开/失焦后重新计时。
+        const MINIMAL_DELAY_MS = 6000;
+        let minimalTimer = null;
+        let minimalOn = false;
+        let pointerInside = false;
+        let textFocused = false;
+
+        function hasText() {
+            return !!(state.value && String(state.value).trim());
+        }
+
+        function setMinimal(on) {
+            on = !!on && hasText() && !state.hidden;
+            minimalOn = on;
+            box.classList.toggle('note-minimal', on);
+        }
+
+        function cancelMinimalTimer() {
+            if (minimalTimer !== null) {
+                clearTimeout(minimalTimer);
+                minimalTimer = null;
+            }
+        }
+
+        // 重新计时：先恢复完整外观，等 idle 超时再收起。
+        function scheduleMinimal() {
+            cancelMinimalTimer();
+            setMinimal(false);
+            if (!hasText() || state.hidden || pointerInside || textFocused) return;
+            minimalTimer = setTimeout(function () {
+                minimalTimer = null;
+                setMinimal(true);
+            }, MINIMAL_DELAY_MS);
+        }
+
+        window.initNoteBox = function () {
+            if (!state.left && !state.top) placeDefault();
+            clampIntoView();
+            apply();
+            scheduleMinimal();
+        };
+
+        // 标题栏「📝 记事」入口：无论记事框被收起、被拖到视口外还是状态异常，
+        // 都有一个总能把它拉回来的入口（不依赖仅 hidden 时才出现的右下角按钮）。
+        window.openNoteBox = function () {
+            clampIntoView();
+            setHidden(false);
+            try { text.focus(); } catch (e) {}
+        };
+
+        text.addEventListener('input', function () {
+            state.value = text.value;
+            save();
+            setMinimal(false);   // 打字时保持完整外观；计时交给 blur/pointerleave
+        });
+        text.addEventListener('focus', function () {
+            textFocused = true;
+            cancelMinimalTimer();
+            setMinimal(false);
+        });
+        text.addEventListener('blur', function () {
+            textFocused = false;
+            scheduleMinimal();
+        });
+        box.addEventListener('pointerenter', function () {
+            pointerInside = true;
+            cancelMinimalTimer();
+            setMinimal(false);
+        });
+        box.addEventListener('pointerleave', function () {
+            pointerInside = false;
+            scheduleMinimal();
+        });
+
+        // 拖拽标题栏移动
+        head.addEventListener('pointerdown', function (e) {
+            if (e.target.tagName === 'BUTTON') return;
+            e.preventDefault();
+            const sx = e.clientX, sy = e.clientY;
+            const ox = state.left, oy = state.top;
+            try { head.setPointerCapture(e.pointerId); } catch (err) {}
+            function move(ev) {
+                state.left = Math.max(0, Math.min(window.innerWidth - 60, ox + ev.clientX - sx));
+                state.top = Math.max(0, Math.min(window.innerHeight - 30, oy + ev.clientY - sy));
+                apply();
+            }
+            function up(ev) {
+                try { head.releasePointerCapture(e.pointerId); } catch (err) {}
+                head.removeEventListener('pointermove', move);
+                head.removeEventListener('pointerup', up);
+                save();
+                scheduleMinimal();
+            }
+            head.addEventListener('pointermove', move);
+            head.addEventListener('pointerup', up);
+        });
+
+        // 右下角缩放
+        grip.addEventListener('pointerdown', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const sx = e.clientX, sy = e.clientY;
+            const ow = state.width, oh = state.height;
+            try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+            function move(ev) {
+                // 缩放不强制夹在视口内：用户拖到边缘后仍可放大，之后用标题栏拖回即可
+                state.width = Math.max(180, Math.min(2000, ow + ev.clientX - sx));
+                state.height = Math.max(96, Math.min(1200, oh + ev.clientY - sy));
+                apply();
+            }
+            function up(ev) {
+                try { grip.releasePointerCapture(e.pointerId); } catch (err) {}
+                grip.removeEventListener('pointermove', move);
+                grip.removeEventListener('pointerup', up);
+                save();
+                scheduleMinimal();
+            }
+            grip.addEventListener('pointermove', move);
+            grip.addEventListener('pointerup', up);
+        });
+
+        function setHidden(v) {
+            state.hidden = v;
+            if (v) {
+                cancelMinimalTimer();
+                setMinimal(false);
+            }
+            apply();
+            save();
+            if (!v) text.focus();
+        }
+        btnMin.addEventListener('click', function () { setHidden(true); });
+        btnClose.addEventListener('click', function () { state.value = ''; text.value = ''; setHidden(true); });
+        restore.addEventListener('click', function () { setHidden(false); });
+        function changeFont(delta) {
+            state.fontSize = Math.max(10, Math.min(32, (state.fontSize || 13) + delta));
+            apply();
+            save();
+            scheduleMinimal();   // 调字号属于操作，重新计时
+        }
+        if (btnFontDec) btnFontDec.addEventListener('click', function () { changeFont(-1); });
+        if (btnFontInc) btnFontInc.addEventListener('click', function () { changeFont(1); });
+
+        // 页面尺寸变化时把框拉回可视区
+        window.addEventListener('resize', function () {
+            clampIntoView();
+            apply();
+        });
+    })();
+    </script>
+
+    <script>
+    // ===== 对局计时：棋盘上/下时钟、按回合扣时、超时判负 =====
+    (function () {
+        const CLOCK_KEY = 'chess_game_clock_min_v1';
+        const elBlack = document.getElementById('clock-black');
+        const elRed = document.getElementById('clock-red');
+        const elBlackTime = document.getElementById('clock-black-time');
+        const elRedTime = document.getElementById('clock-red-time');
+        const sel = document.getElementById('game-clock');
+        if (!elBlack || !elRed || !elBlackTime || !elRedTime) return;
+
+        function fmt(sec) {
+            sec = Math.max(0, Math.ceil(sec));
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        }
+
+        // 渲染时钟：active=当前回合方高亮，out=该方超时
+        function renderClocks() {
+            const limited = clockMinutes > 0;
+            [['black', elBlack, elBlackTime], ['red', elRed, elRedTime]].forEach(function (entry) {
+                const side = entry[0], bar = entry[1], time = entry[2];
+                if (!limited) {
+                    time.textContent = '∞';
+                    bar.className = 'clock-bar ' + side + '-clock disabled';
+                    return;
+                }
+                time.textContent = fmt(clockRemaining[side]);
+                let cls = 'clock-bar ' + side + '-clock';
+                if (clockRemaining[side] <= 0) cls += ' out';
+                else if (clockRunning && gameState && !gameState.game_over &&
+                         gameState.current_player === side && !reviewing) cls += ' active';
+                bar.className = cls;
+            });
+        }
+        window.renderClocks = renderClocks;
+
+        function stopClock() {
+            clockRunning = false;
+            if (clockInterval) { clearInterval(clockInterval); clockInterval = null; }
+            renderClocks();
+        }
+        window.stopClock = stopClock;
+
+        function handleTimeout(side) {
+            stopClock();
+            clockRemaining[side] = 0;
+            // 作废在途的走子/AI 请求：它们返回时会带着服务端的新局面覆盖这里的判负状态，
+            // 表现为"超时后还走了一步"。令牌递增后旧响应的 token 不再匹配。
+            // 自动对弈循环靠 gameState.game_over 自行退出，不清 autoPlayToken，
+            // 否则它的 finally 不会恢复按钮状态。
+            aiAutoToken++;
+            if (typeof showAIThinking === 'function') showAIThinking(false);
+            const winner = side === 'red' ? 'black' : 'red';
+            if (gameState) {
+                gameState.game_over = true;
+                gameState.winner = winner;
+                gameState.end_reason = 'timeout';
+            }
+            renderClocks();
+            if (typeof updateStatus === 'function') updateStatus();
+            const sideName = side === 'red' ? '红方' : '黑方';
+            const winName = winner === 'red' ? '红方' : '黑方';
+            if (typeof showResultFlash === 'function') showResultFlash('⏰ ' + winName + ' 获胜', false);
+            // 非阻塞提示：终局横幅(updateStatus)与结果闪现已展示，不再用 alert 打断用户
+        }
+
+        function startClock() {
+            if (clockMinutes <= 0) { stopClock(); renderClocks(); return; }
+            stopClock();
+            clockRunning = true;
+            clockLastTick = Date.now();
+            clockInterval = setInterval(function () {
+                const now = Date.now();
+                // 无论是否在计时，都推进基准时间：复盘/切后台回来后不会一次性扣掉整段时间
+                if (!clockRunning || !gameState || gameStateSynthetic || gameState.game_over || reviewing) {
+                    clockLastTick = now;
+                    return;
+                }
+                const dt = Math.max(0, (now - clockLastTick) / 1000);
+                clockLastTick = now;
+                const side = gameState.current_player;
+                if (side !== 'red' && side !== 'black') return;
+                clockRemaining[side] -= dt;
+                if (clockRemaining[side] <= 0) { handleTimeout(side); return; }
+                renderClocks();
+            }, 250);
+            renderClocks();
+        }
+        window.startClock = startClock;
+
+        // 新局：重置双方时间并从红方开始
+        function resetClocks() {
+            const total = clockMinutes * 60;
+            clockRemaining = { red: total, black: total };
+            startClock();
+        }
+        window.resetClocks = resetClocks;
+
+        // 走子成功后调用：计时继续（当前方已由 gameState 更新，interval 会自动切到新方）
+        window.onClockMove = function () {
+            if (!clockInterval && clockMinutes > 0 && gameState && !gameState.game_over) startClock();
+            renderClocks();
+        };
+
+        window.onGameClockChange = function () {
+            const v = parseInt(sel.value, 10) || 0;
+            clockMinutes = v;
+            try { localStorage.setItem(CLOCK_KEY, String(v)); } catch (e) {}
+            resetClocks();
+        };
+
+        // 初始化：读取保存的局时长；新局/首帧时重置
+        try {
+            const saved = parseInt(localStorage.getItem(CLOCK_KEY), 10);
+            if (!isNaN(saved) && [0, 5, 10, 15].indexOf(saved) >= 0) {
+                clockMinutes = saved;
+                if (sel) sel.value = String(saved);
+            }
+        } catch (e) {}
+        resetClocks();
+    })();
     </script>
 
     <!-- ===== 规则说明页（天天象棋对齐版） ===== -->

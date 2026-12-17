@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>观众投票 · 象棋直播间</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+  --bg: #0e1428; --panel: #18213c; --gold: #f5c451;
+  --red: #ff8a7e; --blue: #9fc0f5; --dim: #8d99b5;
+}
+body {
+  min-height: 100vh; background: radial-gradient(800px 500px at 50% 0%, #1d2a52, var(--bg) 70%);
+  color: #eef1f6; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  padding: 18px; display: flex; flex-direction: column; gap: 14px;
+}
+header { text-align: center; padding: 8px 0 4px; }
+h1 { font-size: 24px; letter-spacing: 3px; }
+.sub { font-size: 13px; color: var(--dim); margin-top: 6px; }
+#round-bar {
+  background: var(--panel); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px;
+  padding: 12px 16px; display: flex; justify-content: space-between; font-size: 15px;
+}
+#countdown { color: var(--gold); font-family: Consolas, monospace; font-weight: 700; }
+#viewer-row {
+  display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--dim);
+}
+#viewer {
+  flex: 1; height: 42px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15);
+  background: rgba(255,255,255,0.07); color: #fff; font-size: 15px; padding: 0 12px; outline: none;
+}
+#opts { display: flex; flex-direction: column; gap: 12px; }
+.opt {
+  position: relative; overflow: hidden;
+  background: var(--panel); border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 16px; padding: 18px 20px; min-height: 78px;
+  display: flex; align-items: center; gap: 14px; cursor: pointer;
+  transition: transform 0.15s, border-color 0.2s;
+}
+.opt:active { transform: scale(0.98); }
+.opt.picked { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(245,196,81,0.4); }
+.opt[disabled] { cursor: default; }
+.opt .idx {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center;
+  font-family: Consolas, monospace; font-weight: 700;
+}
+.opt .label { font-size: 22px; font-weight: 700; letter-spacing: 2px; z-index: 1; }
+.opt .count { margin-left: auto; font-size: 17px; color: var(--dim); z-index: 1; }
+.opt .bar {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  background: linear-gradient(90deg, rgba(245,196,81,0.22), rgba(245,196,81,0.06));
+  transition: width 0.5s ease;
+}
+#status { text-align: center; font-size: 14px; color: var(--dim); line-height: 1.6; min-height: 44px; }
+#result {
+  display: none; text-align: center; padding: 14px; border-radius: 14px;
+  background: rgba(245,196,81,0.14); border: 1px solid rgba(245,196,81,0.5);
+  color: var(--gold); font-size: 18px; font-weight: 700;
+}
+#result.show { display: block; }
+#team-row { margin-top: 8px; display: flex; gap: 10px; align-items: center; }
+.team-btn {
+  flex: 1; height: 48px; border-radius: 12px; font-size: 18px; font-weight: 700;
+  letter-spacing: 2px; cursor: pointer; border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(255,255,255,0.07); color: var(--dim);
+}
+#team-red.mine { background: rgba(255,138,126,0.25); border-color: var(--red); color: var(--red); }
+#team-black.mine { background: rgba(159,192,245,0.25); border-color: var(--blue); color: var(--blue); }
+#team-stat { flex: 1.2; font-size: 14px; color: var(--dim); text-align: right; }
+#turn-tip { margin-top: 6px; text-align: center; font-size: 15px; color: var(--gold); min-height: 20px; }
+#draw-row { margin-top: 4px; display: flex; gap: 10px; align-items: center; }
+#btn-draw-offer {
+  flex: 1; height: 52px; border-radius: 12px; border: 1px solid rgba(245,196,81,0.55);
+  background: rgba(245,196,81,0.12); color: var(--gold);
+  font-size: 19px; font-weight: 700; letter-spacing: 2px; cursor: pointer;
+}
+#btn-draw-offer:disabled { opacity: 0.45; cursor: default; }
+#draw-state { flex: 1; font-size: 15px; color: var(--dim); text-align: right; }
+footer { text-align: center; font-size: 12px; color: #5f6b88; margin-top: auto; padding: 10px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>♟ 观众投票 · 下一手</h1>
+  <div class="sub">你的选择将决定棋局走向</div>
+</header>
+<div id="round-bar"><span id="round">等待开局…</span><span id="fan-stat">粉丝票 0</span><span id="countdown">--</span></div>
+<div id="viewer-row">
+  <span>昵称</span>
+  <input type="text" id="viewer" maxlength="12" placeholder="输入你的昵称">
+</div>
+<div id="team-row">
+  <button class="team-btn" id="team-red">红方组</button>
+  <button class="team-btn" id="team-black">黑方组</button>
+  <span id="team-stat">红 0 · 黑 0</span>
+</div>
+<div id="turn-tip"></div>
+<div id="opts"></div>
+<div id="result"></div>
+<div id="draw-row">
+  <button id="btn-draw-offer">提议和棋</button>
+  <span id="draw-state"></span>
+</div>
+<div id="status">正在连接直播间…</div>
+<footer>房间 <span id="room-label"></span> · 每轮可投一次 · 由直播引擎自动结算</footer>
+
+<script>
+(function () {
+  var qs = new URLSearchParams(location.search);
+  var room = qs.get('room') || 'default';
+  var title = qs.get('title') || '';
+  var BASE = (location.protocol === 'file:'
+    || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+    ? (location.protocol === 'file:' ? 'http://localhost:5000' : location.origin) + '/live'
+    : (location.pathname.replace(/\/[^/]*$/, '') + '/live');
+  document.getElementById('room-label').textContent = room;
+  if (title) document.querySelector('.sub').textContent = title + ' · 你的选择决定棋局';
+
+  var nameKey = 'vote_viewer_name';
+  var viewerEl = document.getElementById('viewer');
+  try {
+    var saved = localStorage.getItem(nameKey);
+    viewerEl.value = saved || ('观众' + Math.floor(1000 + Math.random() * 9000));
+    if (!saved) localStorage.setItem(nameKey, viewerEl.value);
+  } catch (e) { viewerEl.value = '观众' + Math.floor(1000 + Math.random() * 9000); }
+  viewerEl.addEventListener('change', function () {
+    try { localStorage.setItem(nameKey, viewerEl.value.trim() || '观众'); } catch (e) {}
+  });
+
+  var optsEl = document.getElementById('opts');
+  var roundEl = document.getElementById('round');
+  var cdEl = document.getElementById('countdown');
+  var statusEl = document.getElementById('status');
+  var resultEl = document.getElementById('result');
+  var pickedSeq = -1, picked = -1, shownSeq = -1, lastResultSeq = -1;
+
+  function render(d) {
+    currentSide = d.side || null;
+    var n = (d.candidates || []).length;
+    if (!n) {
+      roundEl.textContent = '等待下一轮投票…';
+      cdEl.textContent = '--';
+      statusEl.textContent = '主播尚未发起投票，请稍候';
+      if (shownSeq !== -1) { optsEl.innerHTML = ''; shownSeq = -1; }
+      return;
+    }
+    if (shownSeq !== d.seq || optsEl.children.length !== n) {
+      shownSeq = d.seq;
+      picked = -1; pickedSeq = -1;
+      resultEl.classList.remove('show');
+      optsEl.innerHTML = '';
+      for (var i = 0; i < n; i++) {
+        (function (idx) {
+          var b = document.createElement('div');
+          b.className = 'opt';
+          b.innerHTML = '<div class="bar"></div><div class="idx">' + (idx + 1) + '</div>' +
+            '<div class="label">' + (d.labels[idx] || ('着法 ' + (idx + 1))) + '</div>' +
+            '<div class="count">0 票</div>';
+          b.addEventListener('click', function () { cast(idx + 1); });
+          optsEl.appendChild(b);
+        })(i);
+      }
+    }
+    roundEl.textContent = '第 ' + d.seq + ' 轮 · ' + n + ' 个候选';
+    document.getElementById('fan-stat').textContent = '粉丝票 ' + (d.fanTotal || 0);
+    cdEl.textContent = d.active ? (Math.ceil(d.remaining) + 's') : '已结算';
+    var max = Math.max(1, d.total);
+    for (var i = 0; i < n; i++) {
+      var el = optsEl.children[i];
+      if (!el) continue;
+      var cnt = (d.tally && d.tally[i]) || 0;
+      el.querySelector('.count').textContent = cnt + ' 票';
+      el.querySelector('.bar').style.width = (cnt / max * 100) + '%';
+      el.classList.toggle('picked', picked === i + 1 && pickedSeq === d.seq);
+      el.style.borderColor = (!d.active && d.leader === i)
+        ? 'rgba(245,196,81,0.75)' : '';
+    }
+    if (!d.active && d.leader >= 0 && lastResultSeq !== d.seq) {
+      lastResultSeq = d.seq;
+      resultEl.textContent = '本轮结果：' + (d.labels[d.leader] || ('选项 ' + (d.leader + 1))) + ' 获胜';
+      resultEl.classList.add('show');
+      statusEl.textContent = '棋局已按票选落子，请等待下一轮';
+    } else if (d.active) {
+      statusEl.textContent = picked >= 0 ? '投票已提交，结果将于倒计时结束时显示' : '点击一个着法投票';
+    } else {
+      statusEl.textContent = '本轮无人投票，按默认着法执行';
+    }
+  }
+
+  function cast(pick) {
+    var name = (viewerEl.value || '').trim() || '观众';
+    try { localStorage.setItem(nameKey, name); } catch (e) {}
+    fetch(BASE + '/vote', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: room, viewer: name, pick: pick }),
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.ok) {
+        picked = pick; pickedSeq = d.seq;
+        statusEl.textContent = '已投给「' + (d.labels[pick - 1] || pick) + '」，等待结算';
+        render(d);
+      } else {
+        statusEl.textContent = (d && d.error === 'cooldown') ? '投得太快啦，稍等几秒'
+          : (d && d.error === 'wrong_team') ? '现在是对面组走棋，请等待'
+          : '投票未成功：' + ((d && d.error) || '未知');
+      }
+    }).catch(function () { statusEl.textContent = '连接失败，正在重试…'; });
+  }
+
+  var myTeam = null, currentSide = null;
+  var teamRed = document.getElementById('team-red');
+  var teamBlack = document.getElementById('team-black');
+  var teamStat = document.getElementById('team-stat');
+  var turnTip = document.getElementById('turn-tip');
+
+  function joinTeam(team) {
+    var name = (viewerEl.value || '').trim() || '观众';
+    fetch(BASE + '/team/join', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: room, viewer: name, team: team }),
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.ok) { myTeam = d.team; pollTeam(); }
+      else if (d.error === 'switch_cooldown') {
+        turnTip.textContent = '换阵营冷却中，请 ' + d.seconds + ' 秒后再试';
+      }
+    }).catch(function () {});
+  }
+  teamRed.addEventListener('click', function () { joinTeam('red'); });
+  teamBlack.addEventListener('click', function () { joinTeam('black'); });
+
+  function pollTeam() {
+    var name = (viewerEl.value || '').trim();
+    fetch(BASE + '/team?room=' + encodeURIComponent(room) + '&viewer=' +
+      encodeURIComponent(name) + '&_=' + Date.now())
+      .then(function (r) { return r.json(); }).then(function (d) {
+        var c = d.counts || {};
+        teamStat.textContent = '红 ' + (c.red || 0) + ' · 黑 ' + (c.black || 0);
+        myTeam = d.mine || myTeam;
+        teamRed.classList.toggle('mine', myTeam === 'red');
+        teamBlack.classList.toggle('mine', myTeam === 'black');
+        if (!myTeam) {
+          turnTip.textContent = '先选阵营或在评论区打「加红方/加黑方」';
+        } else if (currentSide) {
+          var sideName = currentSide === 'red' ? '红方组' : '黑方组';
+          if (myTeam === currentSide) turnTip.textContent = '轮到' + sideName + '（你的组）走棋，请投！';
+          else turnTip.textContent = '轮到' + sideName + '走棋，等待对方组投票…';
+        }
+      }).catch(function () {});
+    setTimeout(pollTeam, 1200);
+  }
+
+  var drawBtn = document.getElementById('btn-draw-offer');
+  var drawStateEl = document.getElementById('draw-state');
+  var myOffer = false;   // 本人是否已提和（localStorage 记住昵称，页面重载仍算同一人）
+
+  function renderDraw(d) {
+    var txt = '';
+    if (d.status === 'pending') {
+      txt = '等待主播确认…';
+      drawBtn.disabled = false;   // 允许本人撤回（已提和时按钮文案为「撤回提和」）
+    } else if (d.status === 'accepted') {
+      txt = '主播已接受和棋 ✓';
+      drawBtn.disabled = true;
+    } else if (d.status === 'rejected') {
+      txt = '主播婉拒了提和';
+      drawBtn.disabled = !(d.by === viewerEl.value.trim() && d.seconds === 0);
+    } else {
+      txt = '';
+      drawBtn.disabled = false;
+    }
+    drawStateEl.textContent = txt;
+  }
+
+  function pollDraw() {
+    fetch(BASE + '/draw?room=' + encodeURIComponent(room) + '&viewer=' +
+      encodeURIComponent((viewerEl.value || '').trim()) + '&_=' + Date.now())
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        renderDraw(d);
+        var mine = (d.by === viewerEl.value.trim());
+        if (d.status === 'rejected' && mine) {
+          drawBtn.textContent = d.seconds > 0 ? ('冷却 ' + d.seconds + 's') : '再次提和';
+        } else if (d.status === 'pending' && mine) {
+          myOffer = true;   // 以服务端 by 为准（页面重载后仍认得出本人）
+          drawBtn.textContent = '撤回提和';
+        } else {
+          myOffer = false;
+          drawBtn.textContent = '提议和棋';
+        }
+      })
+      .catch(function () {});
+    setTimeout(pollDraw, 1000);
+  }
+
+  drawBtn.addEventListener('click', function () {
+    var name = (viewerEl.value || '').trim() || '观众';
+    var act = (myOffer) ? 'withdraw' : 'offer';
+    fetch(BASE + '/draw', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: room, viewer: name, action: act }),
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.ok) {
+        if (act === 'withdraw') { myOffer = false; drawBtn.textContent = '提议和棋'; }
+        else { myOffer = true; drawBtn.textContent = '撤回提和'; }
+        pollDraw();
+      } else if (d.error === 'cooldown') {
+        drawStateEl.textContent = '请 ' + d.seconds + ' 秒后再提和';
+        drawBtn.disabled = true;
+        setTimeout(function () { drawBtn.disabled = false; }, d.seconds * 1000);
+      } else {
+        drawStateEl.textContent = (d.error === 'draw_pending') ? '已有观众提和，等待主播处理' : '提和未成功';
+      }
+    }).catch(function () { drawStateEl.textContent = '连接失败，正在重试…'; });
+  });
+
+  function poll() {
+    fetch(BASE + '/vote?room=' + encodeURIComponent(room) + '&_=' + Date.now())
+      .then(function (r) { return r.json(); })
+      .then(render)
+      .catch(function () { statusEl.textContent = '连接失败，正在重试…'; });
+    setTimeout(poll, 800);
+  }
+  poll();
+  pollDraw();
+  pollTeam();
+})();
+</script>
+</body>
+</html>
