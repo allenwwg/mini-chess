@@ -12,3 +12,10 @@ if errorlevel 1 exit /b 1
 "%ZIG%" cc %FLAGS% xq_r6core.c -o xq_r6core.wasm
 if errorlevel 1 exit /b 1
 echo built: xq.wasm, xq_r6core.wasm
+rem 浏览器缓存按哈希判断新旧，重编后必须刷新清单
+where python >nul 2>nul
+if errorlevel 1 (
+  echo python not found: run "python ..\scripts\build.py manifest" to refresh wasm\manifest.json
+) else (
+  python ..\scripts\build.py manifest
+)

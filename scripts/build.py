@@ -18,6 +18,8 @@ MSVC：脚本会自动定位 ``vcvarsall.bat`` 并在子 shell 里调用；若�
 改动；本脚本的 ``cython`` 目标只是**调用**它们，不改写。
 """
 import argparse
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -176,6 +178,27 @@ def build_egtb():
     return 0
 
 
+WASM_MANIFEST_FILES = ('xq.wasm', 'xq_r6core.wasm', 'books_pro.bin')
+
+
+def write_wasm_manifest():
+    """刷新 wasm/manifest.json 的哈希：浏览器据此判断本地缓存是否仍是最新。"""
+    wasm_dir = os.path.join(ROOT, 'wasm')
+    files = {}
+    for name in WASM_MANIFEST_FILES:
+        path = os.path.join(wasm_dir, name)
+        if not os.path.isfile(path):
+            return _fail('missing wasm/%s (cannot refresh manifest)' % name)
+        with open(path, 'rb') as f:
+            files[name] = hashlib.sha256(f.read()).hexdigest()
+    manifest_path = os.path.join(wasm_dir, 'manifest.json')
+    with open(manifest_path, 'w', encoding='utf-8') as f:
+        json.dump({'version': 1, 'files': files}, f, indent=2, sort_keys=True)
+        f.write('\n')
+    print('[OK] wasm/manifest.json refreshed (%d files)' % len(files))
+    return 0
+
+
 def build_wasm():
     """WASM 引擎（需要仓库内的 zig 工具链，或 PATH 里的 zig）。"""
     wasm_dir = os.path.join(ROOT, 'wasm')
@@ -193,7 +216,7 @@ def build_wasm():
         if rc:
             return _fail('wasm build failed for %s' % src)
     print('[OK] xq.wasm / xq_r6core.wasm built')
-    return 0
+    return write_wasm_manifest()
 
 
 TARGETS = {
@@ -202,6 +225,7 @@ TARGETS = {
     's2': (build_s2, ()),
     'egtb': (build_egtb, ()),
     'wasm': (build_wasm, ()),
+    'manifest': (write_wasm_manifest, ()),
 }
 
 

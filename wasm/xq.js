@@ -39,6 +39,69 @@
   const PIECE_CHARS = ['.', 'K', 'A', 'B', 'R', 'H', 'C', 'P', 'k', 'a', 'b', 'r', 'h', 'c', 'p'];
   const CHAR_FROM_CODE = (c) => c === 0 ? '.' : (c > 0 ? 'KABRHCP'[c - 1] : 'kabrhcp'[-c - 1]);
 
+  /* 静态资源本地缓存：manifest.json 存各文件 SHA-256。每次启动只拉几 KB 清单
+   * (no-store)，哈希命中就直接从 Cache Storage 取几 MB 的 wasm / 开局库；清单
+   * 拉不到时退回本地缓存（离线可用），再退回网络。无 Cache Storage（Node 测试 /
+   * 老浏览器 / file://）时行为与裸 fetch 完全一致。 */
+  const CACHE_NAME = 'chess-browser-assets-v1';
+  let manifestPromise = null;
+  function getManifest() {
+    if (!manifestPromise) {
+      manifestPromise = fetch('manifest.json', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; });
+    }
+    return manifestPromise;
+  }
+  function assetName(url) {
+    const s = String(url);
+    return s.slice(s.lastIndexOf('/') + 1).split('?')[0];
+  }
+  async function cachedFetch(url) {
+    if (typeof caches === 'undefined' || !caches || typeof caches.open !== 'function') {
+      return fetch(url);
+    }
+    let cache;
+    try { cache = await caches.open(CACHE_NAME); } catch (e) { return fetch(url); }
+    let key;
+    try {
+      key = new URL(String(url), (typeof self !== 'undefined' && self.location) ? self.location.href : undefined).href;
+    } catch (e) { key = String(url); }
+    let cached = null;
+    try { cached = await cache.match(key); } catch (e) {}
+    const manifest = await getManifest();
+    const files = manifest && manifest.files ? manifest.files : null;
+    const want = files ? files[assetName(url)] : null;
+
+    if (want && cached && cached.headers && cached.headers.get) {
+      if (cached.headers.get('X-Chess-Hash') === want) return cached;
+    }
+    if (!files && cached) return cached;   // 清单不可用：离线也用缓存
+
+    let res;
+    try {
+      res = await fetch(url, { cache: 'no-store' });
+    } catch (err) {
+      if (cached) return cached;
+      throw err;
+    }
+    if (!res.ok) {
+      if (cached) return cached;
+      return res;
+    }
+    if (want) {
+      try {
+        const body = await res.clone().arrayBuffer();
+        const headers = new Headers();
+        headers.set('X-Chess-Hash', want);
+        const ct = res.headers && res.headers.get && res.headers.get('Content-Type');
+        if (ct) headers.set('Content-Type', ct);
+        await cache.put(key, new Response(body, { status: 200, headers: headers }));
+      } catch (e) { /* 写缓存失败不影响本次加载 */ }
+    }
+    return res;
+  }
+
   async function create(url, opts) {
     const options = opts || {};
     const engineId = options.id || 'wasm';
@@ -46,15 +109,23 @@
     /* P2-12: pro opening book is a JS-side Map fetched by the worker.
      * Absent (or failed to load) -> hand-written book / search fallback.
      * May also be a Promise: the worker passes it so the book download and
-     * the wasm download proceed in parallel; it is awaited here (after the
-     * wasm fetch is already in flight) before the engine object is returned. */
+     * the wasm download proceed in parallel; it attaches when it resolves
+     * (see below) instead of blocking engine readiness. */
     const proBookOpt = options.proBook || null;
-    const wasmPromise = fetch(url);
-    let proBook = proBookOpt;
-    if (proBook && typeof proBook.then === 'function') {
-      // A failed book load must never break engine creation (same policy as
-      // loadProBook's own try/catch): fall back to null -> hand-written book.
-      try { proBook = await proBook; } catch (e) { proBook = null; }
+    const wasmPromise = cachedFetch(url);
+    /* The pro book (books_pro.bin, ~2MB) must NOT gate engine readiness: on a
+     * slow link it takes tens of seconds, during which the whole UI sits on the
+     * synthetic board and every click is ignored ("can't move" complaints).
+     * Instead the book attaches itself when it arrives ("book-when-ready"):
+     * until then aiMove() sees proBook === null and falls back to the
+     * hand-written book / plain search. A failed book load still never breaks
+     * engine creation (same policy as loadProBook's own try/catch). */
+    let proBook = (proBookOpt && typeof proBookOpt.then !== 'function') ? proBookOpt : null;
+    if (proBookOpt && typeof proBookOpt.then === 'function') {
+      proBookOpt.then(
+        function (m) { proBook = m || null; },
+        function () { /* keep null: hand-written book / search */ }
+      );
     }
     const res = await wasmPromise;
     if (!res.ok) throw new Error('xq.wasm fetch failed: ' + res.status);
@@ -86,6 +157,7 @@
 
     let depth = 12;
     let thinkingTime = 5000;
+    let bookThinkMs = 0;   // UI option: opening/endgame book hits also "think" this long (ms)
     let moves = [];
     let snapshots = [];
 
@@ -267,6 +339,64 @@
       };
     }
 
+    /* UI option: a book hit used to return instantly (stats.time=0). When the
+     * user asks for thinking time during the book phase, wait `bookThinkMs`
+     * before handing the move back so it doesn't look like a blink. Kept as a
+     * separate async wrapper: the synchronous aiMove() above is still used by
+     * the node diagnostics / battle scripts and must keep its timing. */
+    const BOOK_THINK_SOURCES = {
+      pro_book: 1, opening_book: 1, classic_book: 1, endgame: 1,
+      egtb: 1, 'egtb:local': 1, 'egtb:cloud': 1,
+    };
+    async function aiMoveWithDelay() {
+      const t0 = Date.now();
+      const res = aiMove();
+      const src = res && res.search_stats && res.search_stats.source;
+      if (bookThinkMs > 0 && src && BOOK_THINK_SOURCES[src]) {
+        await new Promise(function (resolve) { setTimeout(resolve, bookThinkMs); });
+        if (res.search_stats) res.search_stats.time = (Date.now() - t0) / 1000;
+      }
+      return res;
+    }
+
+    /* 评估当前局面（直播「上帝视角」评估条/推荐箭头）：只搜索不落子。
+     * 刻意跳过开局库分支——库命中 score 恒 0，评估条需要真实搜索分。
+     * score 为红方为正的绝对分（xq_r6core st_score 同口径，见 G1 注释）。
+     * 不写入 stats：state().search_stats 继续显示"上一步真实落子"的搜索。 */
+    function evalOnly(args) {
+      const st = state();
+      if (st.game_over) return { success: false, error: 'Game is over' };
+      const think = (args && args.think_ms > 0) ? args.think_ms : thinkingTime;
+      const m = ex.xq_ai_move_ex
+        ? ex.xq_ai_move_ex(depth, think, 1, 50, 2)
+        : ex.xq_ai_move(depth, think);
+      ex.xq_stats(SP);
+      const SOURCES = ['none', 'search', 'search_timeout', 'pro_book', 'opening_book', 'egtb:unavailable'];
+      const ev = {
+        source: SOURCES[i32at(5)] || 'search',
+        soft: !!i32at(6),
+        time: i32at(2) / 1000,
+        nodes: i32at(0),
+        depth: i32at(1),
+        nps: i32at(3),
+        score: i32at(4),
+      };
+      let best = null, uci = null;
+      if (m !== 0xffff) {
+        const sr = m & 15, sc = (m >> 4) & 15, er = (m >> 8) & 15, ec = (m >> 12) & 15;
+        best = [sr, sc, er, ec];
+        uci = String.fromCharCode(97 + sc) + sr + String.fromCharCode(97 + ec) + er;
+      }
+      return {
+        success: true,
+        score: ev.score,
+        score_type: 'cp',
+        bestmove: best,
+        bestmove_uci: uci,
+        stats: ev,
+      };
+    }
+
     function reset() {
       ex.xq_reset();
       moves = [];
@@ -306,13 +436,18 @@
     function settings(s) {
       if (s.search_depth) depth = Number(s.search_depth);
       if (s.thinking_time) thinkingTime = Number(s.thinking_time) * 1000;
+      /* 0 disables the book-phase pause; values are in seconds from the UI. */
+      if (s.book_think_time !== undefined) {
+        const v = Number(s.book_think_time);
+        bookThinkMs = isFinite(v) && v > 0 ? v * 1000 : 0;
+      }
       return { success: true };
     }
 
     reset();
     return {
       id: engineId, label: engineLabel,
-      state, boardRows, legalMoves, move, aiMove, reset, history,
+      state, boardRows, legalMoves, move, aiMove, aiMoveWithDelay, evalOnly, reset, history,
       takeback, resign, settings,
       engines: () => ({
         engines: [{ id: engineId, label: engineLabel, available: true, note: '浏览器本地运行' }],
@@ -321,5 +456,5 @@
     };
   }
 
-  root.XQ = { create };
+  root.XQ = { create, cachedFetch };
 })(typeof self !== 'undefined' ? self : globalThis);

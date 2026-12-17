@@ -1,4 +1,8 @@
-importScripts('xq.js');
+/* 版本号继承自本 worker 的 URL（wasm_api.js 会加 ?v=），让 xq.js 跟着一起刷新。 */
+const ASSET_VER = (function () {
+  try { const m = self.location.search.match(/[?&]v=([^&]+)/); return m ? m[1] : ''; } catch (e) { return ''; }
+})();
+importScripts('xq.js' + (ASSET_VER ? ('?v=' + ASSET_VER) : ''));
 
 /* Two browser engines, kept in sync on switch. Only the active one is
  * instantiated at startup; the other is created lazily on first switch
@@ -30,7 +34,7 @@ function getProBook() {
 
 async function loadProBook() {
   try {
-    const res = await fetch('books_pro.bin');
+    const res = await XQ.cachedFetch('books_pro.bin');
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const buf = await res.arrayBuffer();
     const map = parseProBook(buf);
@@ -136,7 +140,8 @@ self.onmessage = async function (ev) {
       case 'state': data = eng.state(); break;
       case 'legal': data = { moves: eng.legalMoves(args.row, args.col) }; break;
       case 'move': data = eng.move(args.start_row, args.start_col, args.end_row, args.end_col); break;
-      case 'ai': data = eng.aiMove(); break;
+      case 'ai': data = await eng.aiMoveWithDelay(); break;   // book hits honor the book-think-time option
+      case 'eval': data = eng.evalOnly(args); break;          // 只搜索不落子（直播评估条）
       case 'reset': data = eng.reset(); break;
       case 'takeback': data = eng.takeback(args.count); break;
       case 'resign': data = eng.resign(args.player); break;
