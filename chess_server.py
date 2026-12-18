@@ -1108,20 +1108,33 @@ def _line_match(line, source, ltype, q, group=''):
     return True
 
 
-# ===== 直播大师库走子 =====
-# 大师库按收录顺序前若干条常是同名开局，轮播时先洗牌一次，相邻局才有变化。
-_MASTER_POOL_CACHE = {'key': None, 'pool': []}
+# ===== 直播谱库走子 =====
+# 谱库按收录顺序前若干条常是同名开局，轮播时先洗牌一次，相邻局才有变化。
+_BOOK_POOL_CACHE = {}
+
+#: 直播可选的谱池：master=大师对局（全全局）；classic=古谱全局（残局有自定义
+#: 起点，不能按走法历史匹配，故只收无 start 的全局谱）
+_BOOK_POOL_FILTERS = {
+    'master': lambda l: (l.get('source') or '') in _MASTER_SOURCES,
+    'classic': lambda l: ((l.get('source') or '') in
+                          (_CLASSIC_SOURCES + _GUPU_SOURCES)
+                          and not l.get('start')),
+}
+_BOOK_POOL_KINDS = frozenset(_BOOK_POOL_FILTERS)
 
 
-def _master_pool():
+def _book_pool(kind):
+    kind = kind if kind in _BOOK_POOL_KINDS else 'master'
+    cached = _BOOK_POOL_CACHE.get(kind)
+    if cached is not None:
+        return cached
     pool = [l for l in _book_lines()
-            if (l.get('source') or '') in _MASTER_SOURCES and l.get('moves')]
-    key = (len(pool), id(pool[0]) if pool else 0)
-    if _MASTER_POOL_CACHE['key'] != key:
-        shuffled = list(pool)
-        _MASTER_RNG.shuffle(shuffled)
-        _MASTER_POOL_CACHE.update(key=key, pool=shuffled)
-    return _MASTER_POOL_CACHE['pool']
+            if l.get('moves') and _BOOK_POOL_FILTERS[kind](l)]
+    shuffled = list(pool)
+    _MASTER_RNG.shuffle(shuffled)
+    _BOOK_POOL_CACHE[kind] = shuffled
+    return shuffled
+
 
 
 def _move_history_ucis(game):
@@ -1186,6 +1199,14 @@ def master_move():
     mode = str(data.get('mode') or 'random')
     if mode not in ('random', 'cycle'):
         mode = 'random'
+    kind = str(data.get('pool') or 'master')
+    if kind not in _BOOK_POOL_KINDS:
+        kind = 'master'
+    if g.sess.get('master_pool') != kind:
+        # 切换谱池：旧池的索引在新池里无意义，必须重置游标
+        g.sess['master_pool'] = kind
+        g.sess['master_line_idx'] = None
+        g.sess['master_cursor'] = -1
     incoming = data.get('moves')
     commit = data.get('commit', True) is not False
     work = game
@@ -1202,7 +1223,7 @@ def master_move():
     if getattr(work, 'game_over', False):
         return jsonify({'success': False, 'error': 'Game is over',
                         **board_to_json()})
-    pool = _master_pool()
+    pool = _book_pool(kind)
     _t0 = time.time()
     chosen, idx = None, -1
     with g.sess['lock']:

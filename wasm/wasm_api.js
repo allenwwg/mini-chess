@@ -133,6 +133,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               mode: (body && body.mode) || 'random',
+              pool: (body && body.pool) || 'master',
               moves: (h && h.moves) || [],
               think: (body && body.think) || 0,
               commit: false,

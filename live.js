@@ -38,7 +38,7 @@ function savedBool(k, def) {
 const URL_KEYS = {
   mode: 'mode', room: 'room', platform: 'platform', layout: 'layout', theme: 'theme',
   title: 'title', sub: 'sub', nameRed: 'red', nameBlack: 'black', humanSide: 'side',
-  engine: 'engine', thinkSec: 'think', masterMode: 'master',
+  engine: 'engine', thinkSec: 'think', masterMode: 'master', bookPool: 'pool',
   depth: 'depth', clockMin: 'clock', stepSec: 'step',
   secondMin: 'second', arrow: 'arrow', evalOn: 'eval', sound: 'sound', voice: 'voice',
   toast: 'toast', flip: 'flip', autoNew: 'auto_new', autoDelay: 'delay',
@@ -85,8 +85,10 @@ const cfg = {
   humanSide: pstr('side', savedStr('humanSide', 'red')),
   engine: pstr('engine', savedStr('engine', '')),
   thinkSec: pnum('think', savedNum('thinkSec', 3)),
-  // 大师库走法来源：off=引擎搜索 / random=随机选局 / cycle=顺序轮播
+  // 谱库走法来源：off=引擎搜索 / random=随机选局 / cycle=顺序轮播
   masterMode: pstr('master', savedStr('masterMode', 'off')),
+  // 谱池：master=大师对局 / classic=古谱全局
+  bookPool: pstr('pool', savedStr('bookPool', 'master')),
   depth: pnum('depth', savedNum('depth', 12)),
   // 天天象棋默认：局时 10 分钟 + 步时 60 秒 + 读秒 1 分钟；URL clock=0 可关局时
   clockMin: pnum('clock', savedNum('clockMin', 10)),
@@ -145,6 +147,20 @@ function fitStage() {
   stageEl.style.transform = `translate(${left}px,${top}px) scale(${S.scale})`;
   const fx = document.getElementById('fx-canvas');
   fx.width = S.w; fx.height = S.h;
+  requestAnimationFrame(fitConsole);
+}
+
+// 控制台展开后不得盖住走棋记录：高度上限 = 记录面板底部到视口底部的距离
+function fitConsole() {
+  const mp = document.getElementById('moves-panel');
+  if (!mp) return;
+  const room = Math.floor(window.innerHeight - mp.getBoundingClientRect().bottom - 10);
+  if (room >= 200) {
+    document.documentElement.style.setProperty('--console-max', room + 'px');
+  } else {
+    // 竖屏/极小窗口里记录面板贴底，剩余空间不够展开控件：回退默认高度
+    document.documentElement.style.removeProperty('--console-max');
+  }
 }
 
 // 抖音平台：安全区变量 + 样式类（布局/大字/精简面板都挂在 body.platform-douyin 上）
@@ -1480,6 +1496,11 @@ async function onCellClick(row, col) {
 function masterModeOn() {
   return cfg.masterMode === 'random' || cfg.masterMode === 'cycle';
 }
+// 引擎搜索时谱库下拉不生效：置灰避免误解
+function syncPoolEnabled() {
+  const el = document.getElementById('sel-pool');
+  if (el) el.disabled = !masterModeOn();
+}
 async function liveSettings() {
   await api('settings', {
     search_depth: cfg.depth,
@@ -1490,7 +1511,8 @@ async function liveSettings() {
 }
 async function liveAiMove() {
   return masterModeOn()
-    ? api('master_move', { mode: cfg.masterMode, think: cfg.thinkSec })
+    ? api('master_move', { mode: cfg.masterMode, pool: cfg.bookPool,
+                           think: cfg.thinkSec })
     : api('ai_move', {});
 }
 
@@ -1797,6 +1819,10 @@ $('btn-draw').addEventListener('click', async () => {
   $('sel-think').addEventListener('change', (e) => { cfg.thinkSec = parseFloat(e.target.value) || 3; });
   $('sel-master').addEventListener('change', (e) => {
     cfg.masterMode = ['random', 'cycle'].includes(e.target.value) ? e.target.value : 'off';
+    syncPoolEnabled();
+  });
+  $('sel-pool').addEventListener('change', (e) => {
+    cfg.bookPool = e.target.value === 'classic' ? 'classic' : 'master';
   });
   $('sel-depth').addEventListener('change', (e) => { cfg.depth = parseInt(e.target.value, 10) || 4; });
   $('sel-clock').addEventListener('change', (e) => {
@@ -1942,6 +1968,7 @@ $('btn-draw').addEventListener('click', async () => {
       .catch(() => { window.prompt('复制此地址到 OBS 浏览器源：', u); });
   });
   $('console-toggle').addEventListener('click', () => {
+    fitConsole();
     document.getElementById('console').classList.toggle('open');
   });
 
@@ -1950,6 +1977,8 @@ $('btn-draw').addEventListener('click', async () => {
   $('sel-side').value = cfg.humanSide;
   $('sel-think').value = String(cfg.thinkSec);
   $('sel-master').value = ['random', 'cycle'].includes(cfg.masterMode) ? cfg.masterMode : 'off';
+  $('sel-pool').value = cfg.bookPool === 'classic' ? 'classic' : 'master';
+  syncPoolEnabled();
   $('sel-depth').value = String(cfg.depth);
   $('sel-clock').value = String(cfg.clockMin);
   $('sel-step').value = String(cfg.stepSec);
@@ -2296,7 +2325,7 @@ function wireBatch2() {
   // 设置持久化：控件变化后统一保存；手动改动会解除该字段的 URL 锁定
   const SETTING_CONTROLS = {
     'sel-mode': ['mode'], 'sel-side': ['humanSide'], 'sel-think': ['thinkSec'],
-    'sel-master': ['masterMode'],
+    'sel-master': ['masterMode'], 'sel-pool': ['bookPool'],
     'sel-depth': ['depth'], 'sel-clock': ['clockMin'], 'sel-step': ['stepSec'],
     'sel-second': ['secondMin'], 'sel-minstep': ['minStepMs'],
     'sel-minstep-black': ['minStepBlackMs'],

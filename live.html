@@ -563,7 +563,7 @@ body.ui0 #console-toggle { display: none; }
   box-shadow: 0 -16px 44px rgba(0, 0, 0, 0.5);
   padding: 16px 26px 18px;
   transform: translateY(110%); transition: transform 0.28s ease;
-  max-height: 46vh; overflow-y: auto;
+  max-height: var(--console-max, 46vh); overflow-y: auto;
 }
 #console.open { transform: translateY(0); }
 body.ui0 #console { display: none; }
@@ -585,6 +585,7 @@ body.ui0 #console { display: none; }
 #console input[type="text"] { width: 170px; }
 #console .fld { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: #7f92b8; }
 #console .fld > * { min-width: 0; }
+#console select:disabled { opacity: .42; cursor: not-allowed; }
 
 body.theme-festive {
   --bg1: #2a0a0c;
@@ -1079,10 +1080,14 @@ body.platform-douyin #stage.portrait #vote-strip {
       <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option>
       <option value="5">5</option><option value="10">10</option>
     </select></div>
-    <div class="fld"><span>走法来源</span><select id="sel-master" title="大师库对局：随机选局或按收录顺序轮播；命中谱着时按上方思考秒数等待">
+    <div class="fld"><span>走法来源</span><select id="sel-master" title="随机选局或按收录顺序轮播；命中谱着时按上方思考秒数等待">
       <option value="off">引擎搜索</option>
-      <option value="random">大师库 · 随机选局</option>
-      <option value="cycle">大师库 · 顺序轮播</option>
+      <option value="random">谱库 · 随机选局</option>
+      <option value="cycle">谱库 · 顺序轮播</option>
+    </select></div>
+    <div class="fld"><span>谱库</span><select id="sel-pool" title="大师对局 113,348 局 / 古谱全局 1,926 局（自出洞来无敌手、梅花谱、象棋道古谱等）">
+      <option value="master">大师对局</option>
+      <option value="classic">古谱全局</option>
     </select></div>
     <div class="fld"><span>深度</span><select id="sel-depth">
       <option value="4">4</option><option value="6">6</option><option value="8">8</option>
@@ -1220,7 +1225,7 @@ body.platform-douyin #stage.portrait #vote-strip {
   window.__LIVE_PARAMS = new URLSearchParams(location.search);
   window.__LIVE_NEED_ENGINE = (window.__LIVE_PARAMS.get('mode') || 'play') !== 'follow';
   if (window.__LIVE_NEED_ENGINE) {
-    document.write('<script src="wasm/wasm_api.js?v=20261217a"><\/script>');
+    document.write('<script src="wasm/wasm_api.js?v=20261218a"><\/script>');
   }
 </script>
 <script src="live.js"></script>
