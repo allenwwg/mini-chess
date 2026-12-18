@@ -1079,6 +1079,11 @@ body.platform-douyin #stage.portrait #vote-strip {
       <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option>
       <option value="5">5</option><option value="10">10</option>
     </select></div>
+    <div class="fld"><span>走法来源</span><select id="sel-master" title="大师库对局：随机选局或按收录顺序轮播；命中谱着时按上方思考秒数等待">
+      <option value="off">引擎搜索</option>
+      <option value="random">大师库 · 随机选局</option>
+      <option value="cycle">大师库 · 顺序轮播</option>
+    </select></div>
     <div class="fld"><span>深度</span><select id="sel-depth">
       <option value="4">4</option><option value="6">6</option><option value="8">8</option>
       <option value="10">10</option><option value="12" selected>12</option>
@@ -1215,7 +1220,7 @@ body.platform-douyin #stage.portrait #vote-strip {
   window.__LIVE_PARAMS = new URLSearchParams(location.search);
   window.__LIVE_NEED_ENGINE = (window.__LIVE_PARAMS.get('mode') || 'play') !== 'follow';
   if (window.__LIVE_NEED_ENGINE) {
-    document.write('<script src="wasm/wasm_api.js?v=20261213a"><\/script>');
+    document.write('<script src="wasm/wasm_api.js?v=20261217a"><\/script>');
   }
 </script>
 <script src="live.js"></script>

@@ -38,7 +38,8 @@ function savedBool(k, def) {
 const URL_KEYS = {
   mode: 'mode', room: 'room', platform: 'platform', layout: 'layout', theme: 'theme',
   title: 'title', sub: 'sub', nameRed: 'red', nameBlack: 'black', humanSide: 'side',
-  engine: 'engine', thinkSec: 'think', depth: 'depth', clockMin: 'clock', stepSec: 'step',
+  engine: 'engine', thinkSec: 'think', masterMode: 'master',
+  depth: 'depth', clockMin: 'clock', stepSec: 'step',
   secondMin: 'second', arrow: 'arrow', evalOn: 'eval', sound: 'sound', voice: 'voice',
   toast: 'toast', flip: 'flip', autoNew: 'auto_new', autoDelay: 'delay',
   minStepMs: 'minstep', minStepBlackMs: 'minstep_black',
@@ -84,6 +85,8 @@ const cfg = {
   humanSide: pstr('side', savedStr('humanSide', 'red')),
   engine: pstr('engine', savedStr('engine', '')),
   thinkSec: pnum('think', savedNum('thinkSec', 3)),
+  // 大师库走法来源：off=引擎搜索 / random=随机选局 / cycle=顺序轮播
+  masterMode: pstr('master', savedStr('masterMode', 'off')),
   depth: pnum('depth', savedNum('depth', 12)),
   // 天天象棋默认：局时 10 分钟 + 步时 60 秒 + 读秒 1 分钟；URL clock=0 可关局时
   clockMin: pnum('clock', savedNum('clockMin', 10)),
@@ -1474,15 +1477,32 @@ async function onCellClick(row, col) {
   renderBoard();
 }
 
+function masterModeOn() {
+  return cfg.masterMode === 'random' || cfg.masterMode === 'cycle';
+}
+async function liveSettings() {
+  await api('settings', {
+    search_depth: cfg.depth,
+    thinking_time: cfg.thinkSec,
+    // 大师库命中时按同一预算等待，避免秒走
+    book_think_time: cfg.thinkSec,
+  });
+}
+async function liveAiMove() {
+  return masterModeOn()
+    ? api('master_move', { mode: cfg.masterMode, think: cfg.thinkSec })
+    : api('ai_move', {});
+}
+
 async function aiRespond() {
   const tk = gameToken;
   const startedAt = Date.now();
   const side = state ? state.current_player : cfg.humanSide;
   setBoot(true, 'AI 思考中…');
   try {
-    await api('settings', { search_depth: cfg.depth, thinking_time: cfg.thinkSec });
+    await liveSettings();
     if (tk !== gameToken) return;
-    const d = await api('ai_move', {});
+    const d = await liveAiMove();
     if (tk !== gameToken) return;
     if (d && d.success) {
       await waitMinStep(startedAt, side);
@@ -1500,9 +1520,9 @@ async function autoLoop() {
     const startedAt = Date.now();
     const side = state.current_player;
     try {
-      await api('settings', { search_depth: cfg.depth, thinking_time: cfg.thinkSec });
+      await liveSettings();
       if (!autoRunning || tk !== gameToken) break;
-      const d = await api('ai_move', {});
+      const d = await liveAiMove();
       if (tk !== gameToken) break;
       if (!d || !d.success) break;
       await waitMinStep(startedAt, side);
@@ -1775,6 +1795,9 @@ $('btn-draw').addEventListener('click', async () => {
     if (cfg.mode === 'play' && state && !state.game_over && state.current_player !== cfg.humanSide) aiRespond();
   });
   $('sel-think').addEventListener('change', (e) => { cfg.thinkSec = parseFloat(e.target.value) || 3; });
+  $('sel-master').addEventListener('change', (e) => {
+    cfg.masterMode = ['random', 'cycle'].includes(e.target.value) ? e.target.value : 'off';
+  });
   $('sel-depth').addEventListener('change', (e) => { cfg.depth = parseInt(e.target.value, 10) || 4; });
   $('sel-clock').addEventListener('change', (e) => {
     cfg.clockMin = parseFloat(e.target.value) || 0;
@@ -1926,6 +1949,7 @@ $('btn-draw').addEventListener('click', async () => {
   $('sel-mode').value = cfg.mode;
   $('sel-side').value = cfg.humanSide;
   $('sel-think').value = String(cfg.thinkSec);
+  $('sel-master').value = ['random', 'cycle'].includes(cfg.masterMode) ? cfg.masterMode : 'off';
   $('sel-depth').value = String(cfg.depth);
   $('sel-clock').value = String(cfg.clockMin);
   $('sel-step').value = String(cfg.stepSec);
@@ -2272,6 +2296,7 @@ function wireBatch2() {
   // 设置持久化：控件变化后统一保存；手动改动会解除该字段的 URL 锁定
   const SETTING_CONTROLS = {
     'sel-mode': ['mode'], 'sel-side': ['humanSide'], 'sel-think': ['thinkSec'],
+    'sel-master': ['masterMode'],
     'sel-depth': ['depth'], 'sel-clock': ['clockMin'], 'sel-step': ['stepSec'],
     'sel-second': ['secondMin'], 'sel-minstep': ['minStepMs'],
     'sel-minstep-black': ['minStepBlackMs'],
@@ -2858,7 +2883,7 @@ async function boot() {
       if (sw && sw.success) onState(sw, { animate: false, useSearchScore: false });
     }
     // 统一难度
-    await api('settings', { search_depth: cfg.depth, thinking_time: cfg.thinkSec });
+    await liveSettings();
     setBoot(false);
   } catch (e) {
     console.error('boot', e);

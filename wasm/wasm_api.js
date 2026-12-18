@@ -124,6 +124,34 @@
       case 'legal_moves': return call('legal', body);
       case 'move': return call('move', body);
       case 'ai_move': return call('ai');
+      // 大师库选谱在服务端（数据只在服务器）；把本地历史送过去取着法，
+      // 再由本地引擎落子，避免 WASM 与服务端棋盘状态分叉。
+      case 'master_move':
+        return call('history').then(function (h) {
+          return nativeFetch((base || '') + '/api/master_move', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: (body && body.mode) || 'random',
+              moves: (h && h.moves) || [],
+              think: (body && body.think) || 0,
+              commit: false,
+            }),
+          }).then(function (r) { return r.json(); }).then(function (d) {
+            if (!d || !d.success || !d.move) return d;
+            var m = d.move;
+            return call('move', {
+              start_row: m.from[0], start_col: m.from[1],
+              end_row: m.to[0], end_col: m.to[1],
+            }).then(function (local) {
+              return Object.assign({}, local || {}, {
+                success: true, move: m, captured: d.captured,
+                book: d.book, book_index: d.book_index,
+                search_stats: d.search_stats || (local && local.search_stats),
+              });
+            });
+          });
+        });
       case 'eval': return call('eval', body);   // 只搜索不落子（直播评估条/推荐箭头）
       case 'new_game': return call('reset');
       case 'takeback': return call('takeback', body);

@@ -749,6 +749,7 @@ def new_game():
                 pass
     g.sess['game'] = new_obj
     g.sess['agreed_draw'] = False
+    g.sess['master_line_idx'] = None  # 大师库选局游标随新局重置
     g.game = new_obj
     return jsonify({'success': True, 'message': 'New game started', **board_to_json()})
 
@@ -1005,10 +1006,18 @@ def get_history():
 # ===== 谱子学习页 (study.html) 数据接口 =====
 import json as _json
 import random as _random
+# 引擎每次 new_game 会 random.seed(42)，全局 RNG 不能用于选谱（否则每局同一条）
+_MASTER_RNG = _random.SystemRandom()
+from classic_book import (engine_to_uci as _engine_to_uci,
+                          uci_to_engine as _uci_to_engine)
 
 _BOOK_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           'data', 'classic_book.json')
-_BOOK_CACHE = {'data': None, 'mtime': 0.0}
+# 扩展库（WXF 世界象棋联合会 + 东萍棋谱仓库，ICCS 导入）；存在即合并加载
+_BOOK_EXTRA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                'data', 'master_games.json')
+_BOOK_FILES = (_BOOK_PATH, _BOOK_EXTRA_PATH)
+_BOOK_CACHE = {'parts': {}}   # path -> (mtime, lines)
 _BOOK_LOCK = threading.Lock()
 
 # 引擎初始局面（row 0 = 红方底线，row 9 = 黑方底线），90 字符 row-major
@@ -1018,21 +1027,26 @@ _INITIAL_FLAT = ('RHBAKABHR' + '.........' + '.C.....C.' + 'P.P.P.P.P'
 
 
 def _book_lines():
-    """懒加载 classic_book.json（mtime 变化则重载）。"""
-    try:
-        mtime = os.path.getmtime(_BOOK_PATH)
-    except OSError:
-        return []
+    """懒加载谱路库：主库 + 扩展库（各自 mtime 变化才重载对应文件）。"""
+    out = []
     with _BOOK_LOCK:
-        if _BOOK_CACHE['data'] is None or _BOOK_CACHE['mtime'] != mtime:
+        for p in _BOOK_FILES:
             try:
-                with open(_BOOK_PATH, 'r', encoding='utf-8') as f:
-                    _BOOK_CACHE['data'] = _json.load(f)
-                _BOOK_CACHE['mtime'] = mtime
-            except Exception:
-                return []
-        data = _BOOK_CACHE['data']
-        return data.get('lines', []) if isinstance(data, dict) else []
+                mtime = os.path.getmtime(p)
+            except OSError:
+                continue
+            ent = _BOOK_CACHE['parts'].get(p)
+            if ent is None or ent[0] != mtime:
+                try:
+                    with open(p, 'r', encoding='utf-8') as f:
+                        data = _json.load(f)
+                    lines = (data.get('lines', [])
+                             if isinstance(data, dict) else data)
+                except Exception:
+                    continue
+                ent = _BOOK_CACHE['parts'][p] = (mtime, lines)
+            out.extend(ent[1])
+    return out
 
 
 def _line_brief(line, idx):
@@ -1053,7 +1067,8 @@ def _line_brief(line, idx):
 
 # 谱路目录：经典古谱（全局谱）/ 象棋道古谱（按书名）/ 大师实战对局
 _CLASSIC_SOURCES = ('自出洞来无敌手', '梅花谱')
-_MASTER_SOURCES = ('CCPD大师对局', '东萍大师对局')
+_MASTER_SOURCES = ('CCPD大师对局', '东萍大师对局',
+                   '世界象棋联合会', '东萍棋谱仓库')
 _GUPU_SOURCES = ('象棋道古谱', '东萍古谱')  # 同源 DhtmlXQ 古谱
 
 
@@ -1091,6 +1106,160 @@ def _line_match(line, source, ltype, q, group=''):
         if q not in hay:
             return False
     return True
+
+
+# ===== 直播大师库走子 =====
+# 大师库按收录顺序前若干条常是同名开局，轮播时先洗牌一次，相邻局才有变化。
+_MASTER_POOL_CACHE = {'key': None, 'pool': []}
+
+
+def _master_pool():
+    pool = [l for l in _book_lines()
+            if (l.get('source') or '') in _MASTER_SOURCES and l.get('moves')]
+    key = (len(pool), id(pool[0]) if pool else 0)
+    if _MASTER_POOL_CACHE['key'] != key:
+        shuffled = list(pool)
+        _MASTER_RNG.shuffle(shuffled)
+        _MASTER_POOL_CACHE.update(key=key, pool=shuffled)
+    return _MASTER_POOL_CACHE['pool']
+
+
+def _move_history_ucis(game):
+    """引擎着法历史 -> UCI 串列表（与谱库 moves 对齐）。"""
+    out = []
+    for m in (getattr(game, 'move_history', None) or []):
+        try:
+            out.append(_engine_to_uci(tuple(m[:4])))
+        except (IndexError, TypeError, ValueError):
+            break
+    return out
+
+
+def _master_prefix_ok(line, hist):
+    """该大师对局的前 hist 手与当前棋局一致，且还有下一手可取。"""
+    mv = line.get('moves') or []
+    return len(mv) > len(hist) and list(mv[:len(hist)]) == hist
+
+
+def _select_master_line(pool, mode, hist, sess):
+    """选一条与当前历史匹配的大师对局，返回 (line, pool_index)。
+
+    random: 每次从所有匹配谱中随机选一局；
+    cycle:  按 pool 顺序轮播，一局走完（或被带偏）再进下一局。
+    """
+    n = len(pool)
+    if not n:
+        return None, None
+    idx = sess.get('master_line_idx')
+    # 空历史（新局第一步）：任何谱的「前 0 手」都匹配，此时绝不能复用上次
+    # 的谱，否则 WASM 本地 new_game（不经过服务端 /api/new_game）会让每局
+    # 都停在同一盘。必须按 mode 重新选。
+    if hist and isinstance(idx, int) and 0 <= idx < n \
+            and _master_prefix_ok(pool[idx], hist):
+        return pool[idx], idx
+    if mode == 'cycle':
+        cur = sess.get('master_cursor', -1)
+        for k in range(1, n + 1):
+            j = (cur + k) % n
+            if _master_prefix_ok(pool[j], hist):
+                sess['master_cursor'] = j
+                return pool[j], j
+        return None, None
+    cands = [j for j, l in enumerate(pool) if _master_prefix_ok(l, hist)]
+    if not cands:
+        return None, None
+    j = _MASTER_RNG.choice(cands)
+    sess['master_cursor'] = j
+    return pool[j], j
+
+
+@app.route('/api/master_move', methods=['POST'])
+def master_move():
+    """直播用：从大师对局库取下一手。
+
+    服务端引擎模式：直接落子并返回棋盘；
+    WASM 模式（body.moves 提供历史、commit=False）：只返回着法与选谱信息，
+    由浏览器本地引擎落子，保证两条路径的棋盘状态一致。
+    """
+    game = g.game
+    data = request.json or {}
+    mode = str(data.get('mode') or 'random')
+    if mode not in ('random', 'cycle'):
+        mode = 'random'
+    incoming = data.get('moves')
+    commit = data.get('commit', True) is not False
+    work = game
+    if isinstance(incoming, list):
+        # WASM 本地引擎是局面真相：在临时引擎上重放历史后选谱
+        try:
+            work = engine_pool.new_game(
+                g.engine, getattr(game, 'search_depth', DEFAULT_SEARCH_DEPTH),
+                getattr(game, 'thinking_time', DEFAULT_THINKING_TIME))
+            for m in incoming:
+                work.make_move(int(m[0]), int(m[1]), int(m[2]), int(m[3]))
+        except (TypeError, ValueError, IndexError):
+            return jsonify({'success': False, 'error': 'Bad moves history'})
+    if getattr(work, 'game_over', False):
+        return jsonify({'success': False, 'error': 'Game is over',
+                        **board_to_json()})
+    pool = _master_pool()
+    _t0 = time.time()
+    chosen, idx = None, -1
+    with g.sess['lock']:
+        hist = _move_history_ucis(work)
+        legal_moves = work.get_all_legal_moves()
+        _lc = getattr(work, '_lc_filter', None)
+        if _lc is not None:
+            legal_moves = _lc(legal_moves)
+        legal = {tuple(m[:4]) for m in legal_moves}
+        chosen, idx = _select_master_line(pool, mode, hist, g.sess)
+        move = None
+        if chosen is not None:
+            uci = chosen['moves'][len(hist)]
+            try:
+                mv = _uci_to_engine(uci)
+            except (IndexError, TypeError, ValueError):
+                mv = None
+            if mv is not None and tuple(mv[:4]) in legal:
+                move = tuple(mv[:4])
+                g.sess['master_line_idx'] = idx
+                work.last_search_stats = {
+                    'source': 'classic_book', 'time': 0.0, 'nodes': 0,
+                    'depth': 0, 'nps': 0,
+                    'info': (chosen.get('source', '') + '/' +
+                             chosen.get('name', '')),
+                }
+                budget = g.sess.get('book_think_time', 0.0)
+                if data.get('think') is not None:
+                    try:
+                        budget = max(0.0, float(data['think']))
+                    except (TypeError, ValueError):
+                        pass
+                _book_think_pause(budget, work, time.time() - _t0)
+        if move is None:
+            # 谱走到头或被人类着法带偏：回退引擎搜索，直播不中断
+            work.last_search_stats = {'source': 'none', 'time': 0.0,
+                                      'nodes': 0, 'depth': 0, 'nps': 0}
+            move = work.iterative_deepening_search()
+        if move is None:
+            return jsonify({'success': False, 'error': 'No legal moves',
+                            **board_to_json()})
+        sr, sc, er, ec = move[:4]
+        captured = work.make_move(sr, sc, er, ec) if commit else '.'
+    st = getattr(work, 'last_search_stats', None) or {}
+    out = {
+        'success': True,
+        'move': {'from': [sr, sc], 'to': [er, ec]},
+        'captured': captured,
+        'book': (chosen.get('name', '') if chosen is not None
+                 and st.get('source') == 'classic_book' else ''),
+        'book_index': (idx if chosen is not None
+                       and st.get('source') == 'classic_book' else -1),
+        'search_stats': st,
+    }
+    if commit:
+        out.update(board_to_json())
+    return jsonify(out)
 
 
 @app.route('/api/book/categories', methods=['GET'])
