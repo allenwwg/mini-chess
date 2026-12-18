@@ -226,12 +226,12 @@ function makeEngine(ex) {
     return { success: true };
   }
   /* 残局关卡：从初始局面重放一段合法着法，到达关卡起点。不改 C 源码。 */
+  /* moves 为扁平数组 [sr,sc,er,ec, sr,sc,er,ec, ...]，按 4 个一组重放到关卡起点 */
   function loadMoves(ms) {
     reset();
-    for (var i = 0; i < ms.length; i++) {
-      var m = ms[i];
-      var r = move(m[0], m[1], m[2], m[3]);
-      if (!r.success) return Object.assign({ success: false, error: 'bad setup move ' + i }, state());
+    for (var i = 0; i + 3 < ms.length; i += 4) {
+      var r = move(ms[i], ms[i + 1], ms[i + 2], ms[i + 3]);
+      if (!r.success) return Object.assign({ success: false, error: 'bad setup move ' + (i >> 2) }, state());
     }
     return Object.assign({ success: true }, state());
   }

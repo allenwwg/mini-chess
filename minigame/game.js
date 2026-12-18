@@ -36,8 +36,14 @@ var app = {
   progress: 0,
   playMode: 'free',    // free | level
   levelIdx: 0,
+  levelPage: 0,        // 选关分页页码（0 起）
   lastResult: null,
+  attempt: { hints: 0, undos: 0 },  // 本关辅助使用计数（用于星级）
 };
+
+// 档位配色：边框 / 文字（入门→大师）
+var TIER_BORDER = ['#2e7d32', '#1976d2', '#f57c00', '#c62828'];
+var TIER_TEXT = ['#4caf50', '#42a5f5', '#ffa726', '#ef5350'];
 
 var DIFFS = {
   1: { label: '简单', depth: 4, think: 0.4 },
@@ -66,6 +72,7 @@ function goPlay(mode, levelIdx) {
   app.scene = 'play';
   app.thinking = false;
   app.lastResult = null;
+  app.attempt = { hints: 0, undos: 0 };
   app.status = '准备中…';
   app.modal = null;
   board.setSelection(null, []);
@@ -161,10 +168,15 @@ function showResult(st) {
     btns[1].label = '返回菜单';
     btns[1].action = goMenu;
   }
-  // 闯关胜利：解锁下一关（存本地）
+  // 闯关胜利：结算星级、解锁下一关（存本地）
   if (win && app.playMode === 'level') {
+    var lvId = app.levelIdx + 1;
+    var stars = computeStars(app.attempt.hints, app.attempt.undos);
+    var best = Math.max(getLevelStars(lvId), stars);
+    setLevelStars(lvId, best);
+    lines.push('本次 ' + starText(stars) + ' · 最佳 ' + starText(best));
     var unlocked = getUnlocked();
-    if (app.levelIdx + 1 >= unlocked) setUnlocked(Math.min(LEVELS.length, app.levelIdx + 2));
+    if (lvId >= unlocked) setUnlocked(Math.min(LEVELS.length, lvId + 1));
   }
   app.modal = { title: title, lines: lines, buttons: btns };
 }
@@ -190,6 +202,36 @@ function setUnlocked(n) {
   try { tt.setStorageSync('unlocked_levels', String(n)); } catch (e) {}
 }
 
+// ---------- 星级存档 ----------
+function starText(n) {
+  n = Math.max(0, Math.min(3, n));
+  return '★★★'.substring(0, n) + '☆☆☆'.substring(0, 3 - n);
+}
+// 星级 = 辅助惩罚越少越高：0 次辅助 3 星，1~2 次 2 星，更多 1 星
+function computeStars(hints, undos) {
+  var penalty = hints + undos;
+  if (penalty === 0) return 3;
+  if (penalty <= 2) return 2;
+  return 1;
+}
+function getStarsMap() {
+  try {
+    var v = tt.getStorageSync('level_stars');
+    return v ? JSON.parse(v) : {};
+  } catch (e) { return {}; }
+}
+function getLevelStars(id) { return getStarsMap()[id] || 0; }
+function setLevelStars(id, stars) {
+  var m = getStarsMap();
+  m[id] = stars;
+  try { tt.setStorageSync('level_stars', JSON.stringify(m)); } catch (e) {}
+}
+function getTotalStars() {
+  var m = getStarsMap(), t = 0;
+  for (var k in m) if (Object.prototype.hasOwnProperty.call(m, k)) t += m[k];
+  return t;
+}
+
 // ---------- 提示 / 悔棋 ----------
 function doHint() {
   if (app.thinking) return;
@@ -197,7 +239,8 @@ function doHint() {
   engine.call('hint', { think_ms: DIFFS[app.difficulty].think * 1000 }).then(function (d) {
     if (d.success && d.bestmove) {
       board.setHint(d.bestmove);
-      app.status = '提示：绿色箭头为推荐着法';
+      app.attempt.hints++;
+      app.status = '提示：绿色箭头为推荐着法（已用 ' + app.attempt.hints + ' 次）';
     } else {
       app.status = '暂无提示（对局可能已结束）';
     }
@@ -207,7 +250,8 @@ function doUndo() {
   if (app.thinking) return;
   engine.call('undo', { count: 2 }).then(function (st) {
     board.setPosition(st.board, st.last_move);
-    app.status = '已悔棋，轮到您走';
+    app.attempt.undos++;
+    app.status = '已悔棋，轮到您走（已用 ' + app.attempt.undos + ' 次）';
   }).catch(function (e) { app.status = '悔棋失败：' + e.message; });
 }
 
@@ -304,33 +348,83 @@ function renderPlay() {
 function renderLevels() {
   renderHeader('残局闯关');
   var unlocked = getUnlocked();
-  U.text(ctx, '已解锁 ' + unlocked + ' / ' + LEVELS.length + ' 关', W / 2, 82, 14, U.COLORS.sub, 'center');
-  var cols = 3, cellW = (W - 32) / cols, cellH = 62;
+  var totalStars = getTotalStars();
+  var maxStars = LEVELS.length * 3;
+  U.text(ctx, '已解锁 ' + unlocked + '/' + LEVELS.length + ' 关 · ⭐ ' + totalStars + '/' + maxStars,
+    W / 2, 80, 13, U.COLORS.sub, 'center');
+
+  // 网格：3 列，行数按可用高度自适应
+  var cols = 3;
+  var cellW = (W - 32) / cols;
+  var topY = 98;
+  var bottomReserved = 104;              // 分页控件 + 返回
+  var availH = H - topY - bottomReserved;
+  var cellH = 72, gap = 8;
+  var rows = Math.max(1, Math.floor((availH + gap) / (cellH + gap)));
+  var capacity = cols * rows;
+  var pages = Math.max(1, Math.ceil(LEVELS.length / capacity));
+  if (app.levelPage >= pages) app.levelPage = pages - 1;
+  if (app.levelPage < 0) app.levelPage = 0;
+  var start = app.levelPage * capacity;
+
   levelButtons = [];
-  for (var i = 0; i < LEVELS.length; i++) {
-    var r = Math.floor(i / cols), c = i % cols;
+  for (var n = 0; n < capacity; n++) {
+    var i = start + n;
+    if (i >= LEVELS.length) break;
+    var r = Math.floor(n / cols), c = n % cols;
+    var x = 16 + c * cellW, y = topY + r * (cellH + gap);
     var lv = LEVELS[i];
     var locked = (i + 1) > unlocked;
-    var b = {
-      x: 16 + c * cellW, y: 108 + r * (cellH + 8), w: cellW - 8, h: cellH,
-      label: (locked ? '🔒 ' : '') + (i + 1) + '. ' + lv.name,
-      fontSize: 13, disabled: locked,
-      color: locked ? '#37414e' : (i < unlocked - 1 ? U.COLORS.accent2 : U.COLORS.panel2),
-      action: function () { showLevelIntro(this._idx); },
-    };
-    b._idx = i;
-    levelButtons.push(b);
-    U.button(ctx, b);
+    drawLevelCell(x, y, cellW - 8, cellH, lv, i, locked);
+    if (!locked) levelButtons.push({ x: x, y: y, w: cellW - 8, h: cellH, idx: i });
   }
-  backBtn = { x: 12, y: H - 50, w: 90, h: 36, label: '返回', action: goMenu };
+
+  // 分页控件 + 返回
+  var py = H - 92;
+  pagePrevBtn = { x: 96, y: py, w: 84, h: 40, label: '← 上页',
+    disabled: app.levelPage === 0, action: function () { if (app.levelPage > 0) app.levelPage--; } };
+  pageNextBtn = { x: W - 180, y: py, w: 84, h: 40, label: '下页 →',
+    disabled: app.levelPage >= pages - 1, action: function () { if (app.levelPage < pages - 1) app.levelPage++; } };
+  U.button(ctx, pagePrevBtn);
+  U.button(ctx, pageNextBtn);
+  U.text(ctx, (app.levelPage + 1) + ' / ' + pages, W / 2, py + 20, 15, U.COLORS.text, 'center', true);
+  pageButtons = [pagePrevBtn, pageNextBtn];
+
+  backBtn = { x: 12, y: py, w: 76, h: 40, label: '返回', action: goMenu };
   U.button(ctx, backBtn);
+}
+
+/* 单个关卡格子：档位边框 + 关卡号 + 名称 + 星级；锁定时置灰 */
+function drawLevelCell(x, y, w, h, lv, idx, locked) {
+  var stars = getLevelStars(lv.id);
+  ctx.fillStyle = locked ? '#232b36' : U.COLORS.panel;
+  U.roundRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = locked ? '#39424f' : TIER_BORDER[lv.tier];
+  ctx.lineWidth = locked ? 1 : 1.5;
+  ctx.stroke();
+  if (locked) {
+    U.text(ctx, '🔒', x + w / 2, y + h / 2 - 9, 17, '#7c8794', 'center');
+    U.text(ctx, '第 ' + (idx + 1) + ' 关', x + w / 2, y + h / 2 + 14, 12, '#7c8794', 'center');
+    return;
+  }
+  U.text(ctx, '第 ' + (idx + 1) + ' 关', x + 9, y + 16, 11, U.COLORS.sub, 'left');
+  U.text(ctx, lv.tierName, x + w - 9, y + 16, 11, TIER_TEXT[lv.tier], 'right');
+  U.text(ctx, lv.name, x + 9, y + 38, 15, U.COLORS.text, 'left', true);
+  U.text(ctx, stars > 0 ? starText(stars) : '☆☆☆', x + 9, y + h - 14, 13,
+    stars > 0 ? '#ffb300' : '#5a6675', 'left');
 }
 
 function showLevelIntro(idx) {
   var lv = LEVELS[idx];
+  var stars = getLevelStars(lv.id);
   app.modal = {
     title: '第 ' + (idx + 1) + ' 关 · ' + lv.name,
-    lines: [lv.desc, lv.hint, '红方先行，将死黑方获胜'],
+    lines: [
+      '档位：' + lv.tierName + (stars > 0 ? ' · 最佳 ' + starText(stars) : ''),
+      lv.desc + '，红方先行',
+      lv.hint,
+    ],
     buttons: [
       { label: '开始挑战', primary: true, action: function () { goPlay('level', idx); } },
       { label: '取消', action: function () { app.modal = null; } },
@@ -348,6 +442,7 @@ function renderModal() {
 
 // ---------- 触摸分发 ----------
 var menuButtons = [], diffButtons = [], playButtons = [], levelButtons = [], backBtn = null, modalButtons = [];
+var pagePrevBtn = null, pageNextBtn = null, pageButtons = [];
 
 tt.onTouchStart(function (e) {
   var t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
@@ -373,9 +468,12 @@ tt.onTouchStart(function (e) {
     }
   } else if (app.scene === 'levels') {
     for (var k = 0; k < levelButtons.length; k++) {
-      if (U.hitButton(levelButtons[k], x, y)) { levelButtons[k].action(); return; }
+      if (U.hitButton(levelButtons[k], x, y)) { showLevelIntro(levelButtons[k].idx); return; }
     }
-    if (backBtn && U.hitButton(backBtn, x, y)) { backBtn.action(); return; }
+    var lvBtns = pageButtons.concat(backBtn ? [backBtn] : []);
+    for (var q = 0; q < lvBtns.length; q++) {
+      if (!lvBtns[q].disabled && U.hitButton(lvBtns[q], x, y)) { lvBtns[q].action(); return; }
+    }
   } else if (app.scene === 'play') {
     var pbs = playButtons.concat(backBtn ? [backBtn] : []);
     for (var m = 0; m < pbs.length; m++) {
@@ -396,5 +494,11 @@ render();
 
 // 预览版调试钩子：仅在浏览器环境暴露，抖音小游戏环境无 window 故不生效
 if (typeof window !== 'undefined') {
-  window.__chess = { app: app, board: board, layout: layout, engine: engine, W: W, H: H };
+  window.__chess = {
+    app: app, board: board, layout: layout, engine: engine, W: W, H: H,
+    LEVELS: LEVELS,
+    stars: { get: getLevelStars, total: getTotalStars, compute: computeStars, text: starText },
+    unlocked: { get: getUnlocked },
+    _btns: function () { return { level: levelButtons, prev: pagePrevBtn, next: pageNextBtn, back: backBtn }; },
+  };
 }
