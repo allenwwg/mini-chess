@@ -1,0 +1,13 @@
+{
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": false,
+    "postcss": false,
+    "minified": false,
+    "bigPackageSizeSupport": false
+  },
+  "compileType": "game",
+  "appid": "",
+  "projectname": "chinese-chess-p0"
+}
